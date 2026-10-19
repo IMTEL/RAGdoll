@@ -9,6 +9,8 @@ from src.globals import agent_dao, audit_dao
 from src.models.admin import (
     AdminAgentDetail,
     AdminAgentPage,
+    AdminCollaboratorRequest,
+    AdminTransferOwnerRequest,
     AdminUserDetail,
     AdminUserPage,
     AuditAction,
@@ -16,7 +18,7 @@ from src.models.admin import (
     AuditPage,
 )
 from src.models.users.user import User
-from src.services import admin_views, agent_deletion
+from src.services import admin_membership, admin_views, agent_deletion
 from src.utils.path_dependencies import (
     ADMIN_ROLE,
     get_user_with_roles,
@@ -219,6 +221,112 @@ def delete_agent(
         "Deleted agent with its documents, vectors and progress",
     )
     return Response(status_code=204)
+
+
+def _who(user: User | None) -> str:
+    return (user.email or str(user.id)) if user else "none"
+
+
+@router.post("/agents/{agent_id}/owner", response_model=AdminAgentDetail)
+def transfer_owner(
+    agent_id: str,
+    body: AdminTransferOwnerRequest,
+    admin: Annotated[User, Depends(require_admin)],
+) -> AdminAgentDetail:
+    """Makes another user the owner.
+
+    Provider keys the agent references from the old owner's stored keys stop
+    resolving; the detail shows ``llm_api_key_invalid`` until a new key is set.
+    """
+    agent, previous, new_owner = admin_membership.transfer_owner(
+        agent_id, body.user_id, body.keep_previous_owner_as_collaborator
+    )
+    record_audit(
+        admin,
+        "agent.transfer_owner",
+        "agent",
+        agent_id,
+        agent.name,
+        f"owner {_who(previous)} → {_who(new_owner)}",
+        self_action=body.user_id == admin.id,
+    )
+    return admin_views.get_agent_detail(agent_id)
+
+
+@router.post("/agents/{agent_id}/collaborators", response_model=AdminAgentDetail)
+def add_collaborator(
+    agent_id: str,
+    body: AdminCollaboratorRequest,
+    admin: Annotated[User, Depends(require_admin)],
+) -> AdminAgentDetail:
+    """Adds a collaborator. Admins may add themselves; the audit flags it."""
+    agent, user = admin_membership.add_collaborator(agent_id, body.user_id)
+    record_audit(
+        admin,
+        "agent.add_collaborator",
+        "agent",
+        agent_id,
+        agent.name,
+        f"added collaborator {_who(user)}",
+        self_action=body.user_id == admin.id,
+    )
+    return admin_views.get_agent_detail(agent_id)
+
+
+@router.delete(
+    "/agents/{agent_id}/collaborators/{user_id}", response_model=AdminAgentDetail
+)
+def remove_collaborator(
+    agent_id: str, user_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminAgentDetail:
+    """Removes a collaborator."""
+    agent, user = admin_membership.remove_collaborator(agent_id, user_id)
+    record_audit(
+        admin,
+        "agent.remove_collaborator",
+        "agent",
+        agent_id,
+        agent.name,
+        f"removed collaborator {_who(user)}",
+        self_action=user_id == admin.id,
+    )
+    return admin_views.get_agent_detail(agent_id)
+
+
+@router.delete(
+    "/agents/{agent_id}/access-keys/{key_id}", response_model=AdminAgentDetail
+)
+def revoke_access_key(
+    agent_id: str, key_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminAgentDetail:
+    """Revokes one access key."""
+    agent, key_name = admin_membership.revoke_key(agent_id, key_id)
+    record_audit(
+        admin,
+        "agent.revoke_access_key",
+        "agent",
+        agent_id,
+        agent.name,
+        f"revoked access key {key_name!r}",
+    )
+    return admin_views.get_agent_detail(agent_id)
+
+
+@router.delete("/agents/{agent_id}/access-keys", response_model=AdminAgentDetail)
+def revoke_all_access_keys(
+    agent_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminAgentDetail:
+    """Revokes every access key of the agent."""
+    agent, count = admin_membership.revoke_all_keys(agent_id)
+    record_audit(
+        admin,
+        "agent.revoke_all_access_keys",
+        "agent",
+        agent_id,
+        agent.name,
+        f"revoked {count} access key(s)",
+    )
+    return admin_views.get_agent_detail(agent_id)
 
 
 @router.get("/users", response_model=AdminUserPage)

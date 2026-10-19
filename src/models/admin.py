@@ -121,3 +121,12 @@ class AdminAgentPage(BaseModel):
 class AdminUserPage(BaseModel):
     items: list[AdminUserSummary]
     total: int
+
+
+class AdminTransferOwnerRequest(BaseModel):
+    user_id: str
+    keep_previous_owner_as_collaborator: bool = True
+
+
+class AdminCollaboratorRequest(BaseModel):
+    user_id: str

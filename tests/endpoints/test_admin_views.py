@@ -155,7 +155,8 @@ def test_agent_detail_contents(env):
     assert d["has_llm_api_key"] is True and d["uses_stored_llm_key"] is True
     assert d["has_embedding_api_key"] is True
     assert d["uses_stored_embedding_key"] is False
-    assert d["llm_api_key_invalid"] is False
+    # "stored-key-1" is not among the owner's stored keys, so it does not resolve.
+    assert d["llm_api_key_invalid"] is True
     assert d["embedding_api_key_invalid"] is True
     assert [
         (x["id"], x["name"], x["kind"], x["size_bytes"], x["chunk_count"])

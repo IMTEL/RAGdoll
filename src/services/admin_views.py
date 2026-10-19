@@ -27,6 +27,7 @@ from src.models.users.user import User
 from src.rag_service.dao.context.base import ContextDAO
 from src.rag_service.dao.document.base import DocumentDAO
 from src.rag_service.dao.factory import get_context_dao, get_document_dao
+from src.utils.provider_keys import resolve_provider_keys
 
 
 @cache
@@ -105,6 +106,9 @@ def get_agent_detail(agent_id: str) -> AdminAgentDetail:
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     owner, collaborators = _members(str(agent.id))
+    # A stored-key reference only resolves for the agent's current owner, so
+    # the invalid flags come from resolution, not the stored (stale) values.
+    resolved = resolve_provider_keys(agent, user_dao)
     chunk_counts = _context_dao().count_chunks_by_document(str(agent.id))
     documents = [
         AdminDocument(
@@ -130,8 +134,8 @@ def get_agent_detail(agent_id: str) -> AdminAgentDetail:
         has_embedding_api_key=bool(
             agent.embedding_api_key or agent.embedding_api_key_id
         ),
-        llm_api_key_invalid=agent.llm_api_key_invalid,
-        embedding_api_key_invalid=agent.embedding_api_key_invalid,
+        llm_api_key_invalid=resolved.llm_api_key_invalid,
+        embedding_api_key_invalid=resolved.embedding_api_key_invalid,
         uses_stored_llm_key=bool(agent.llm_api_key_id),
         uses_stored_embedding_key=bool(agent.embedding_api_key_id),
         documents=documents,

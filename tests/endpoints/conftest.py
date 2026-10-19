@@ -23,7 +23,7 @@ from src.routes import admin as admin_routes
 from src.routes import agents as agents_routes
 from src.routes import chat as chat_routes
 from src.routes import upload as upload_routes
-from src.services import admin_views, agent_deletion
+from src.services import admin_membership, admin_views, agent_deletion
 from src.utils import path_dependencies
 from tests.mocks.mock_agent_dao import MockAgentDAO
 from tests.mocks.mock_audit_dao import MockAuditDAO
@@ -148,6 +148,9 @@ def auth_env(monkeypatch) -> AuthEnv:
     # Admin views read the same agents and users as the normal routes.
     monkeypatch.setattr(admin_views, "agent_dao", agent_dao)
     monkeypatch.setattr(admin_views, "user_dao", user_dao)
+    monkeypatch.setattr(admin_membership, "agent_dao", agent_dao)
+    monkeypatch.setattr(admin_membership, "user_dao", user_dao)
+    monkeypatch.setattr(admin_membership, "access_service", access_service)
     # Agent deletion (owner and admin) works on the same agents and users.
     monkeypatch.setattr(agent_deletion, "agent_dao", agent_dao)
     monkeypatch.setattr(agent_deletion, "user_dao", user_dao)
