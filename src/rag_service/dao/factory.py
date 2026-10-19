@@ -9,6 +9,8 @@ from src.rag_service.dao.agent.base import AgentDAO
 from src.rag_service.dao.agent.mongodb_agent_dao import (
     MongoDBAgentDAO,
 )
+from src.rag_service.dao.audit.base import AuditDAO
+from src.rag_service.dao.audit.mongodb_audit_dao import MongoDBAuditDAO
 from src.rag_service.dao.context.base import ContextDAO
 from src.rag_service.dao.context.mongodb_context_dao import (
     MongoDBContextDAO,
@@ -149,6 +151,27 @@ def get_progress_dao() -> ProgressDAO:
             return MockProgressDAO()
         case "mongodb":
             return MongoDBProgressDAO()
+        case _:
+            raise ValueError(
+                f"Invalid database type: {config.RAG_DATABASE_SYSTEM}. "
+                "Supported types: 'mongodb', 'mock'"
+            )
+
+
+def get_audit_dao() -> AuditDAO:
+    """Get the configured admin audit-log DAO implementation.
+
+    Supported types:
+        - 'mongodb': Production MongoDB implementation
+        - 'mock': Mock implementation for testing
+    """
+    match config.RAG_DATABASE_SYSTEM.lower():
+        case "mock":
+            from tests.mocks.mock_audit_dao import MockAuditDAO
+
+            return MockAuditDAO()
+        case "mongodb":
+            return MongoDBAuditDAO()
         case _:
             raise ValueError(
                 f"Invalid database type: {config.RAG_DATABASE_SYSTEM}. "

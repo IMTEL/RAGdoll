@@ -25,6 +25,7 @@ from src.routes import chat as chat_routes
 from src.routes import upload as upload_routes
 from src.utils import path_dependencies
 from tests.mocks.mock_agent_dao import MockAgentDAO
+from tests.mocks.mock_audit_dao import MockAuditDAO
 from tests.mocks.mock_auth_provider import MockAuthProvider
 from tests.mocks.mock_user_dao import MockUserDao
 
@@ -122,6 +123,8 @@ def auth_env(monkeypatch) -> AuthEnv:
     agent_dao = MockAgentDAO()
     agent_dao.clear()
     user_dao = MockUserDao()
+    audit_dao = MockAuditDAO()
+    audit_dao.entries.clear()
     access_service = AccessService(agent_dao)
     auth_service = AuthService(
         user_db=user_dao,
@@ -137,6 +140,7 @@ def auth_env(monkeypatch) -> AuthEnv:
         ("auth_service", auth_service),
         ("user_dao", user_dao),
         ("agent_dao", agent_dao),
+        ("audit_dao", audit_dao),
     ):
         if hasattr(admin_routes, name):
             monkeypatch.setattr(admin_routes, name, value)

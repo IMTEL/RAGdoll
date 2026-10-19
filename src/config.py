@@ -143,6 +143,9 @@ class Config:
         self.MONGODB_UPLOAD_TASKS_COLLECTION = os.getenv(
             "MONGODB_UPLOAD_TASKS_COLLECTION", "upload_tasks"
         )
+        self.MONGODB_AUDIT_COLLECTION = os.getenv(
+            "MONGODB_AUDIT_COLLECTION", "audit_log"
+        )
         self.PROGRESS_TTL_HOURS = float(os.getenv("PROGRESS_TTL_HOURS", "24"))
 
         self.AUTH_SERVICE = os.getenv("AUTH_SERVICE", "service")
@@ -193,6 +196,7 @@ class Config:
         names = [
             self.MONGODB_CONTEXT_COLLECTION,
             self.MONGODB_AGENT_COLLECTION,
+            self.MONGODB_AUDIT_COLLECTION,
             # TODO: add document collection
         ]
 
