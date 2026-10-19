@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from src.globals import agent_dao, audit_dao
@@ -16,7 +16,7 @@ from src.models.admin import (
     AuditPage,
 )
 from src.models.users.user import User
-from src.services import admin_views
+from src.services import admin_views, agent_deletion
 from src.utils.path_dependencies import (
     ADMIN_ROLE,
     get_user_with_roles,
@@ -172,6 +172,53 @@ def enable_agent(
 ) -> AdminAgentDetail:
     """Lets the agent be used again."""
     return _set_agent_disabled(admin, agent_id, False)
+
+
+class AdminDeleteAgentRequest(BaseModel):
+    confirm_name: str
+
+
+@router.delete("/agents/{agent_id}", status_code=204, response_class=Response)
+def delete_agent(
+    agent_id: str,
+    body: AdminDeleteAgentRequest,
+    admin: Annotated[User, Depends(require_admin)],
+) -> Response:
+    """Deletes the agent with its documents, vectors, progress and memberships.
+
+    The caller must type the agent's exact name as ``confirm_name``.
+    """
+    agent = agent_dao.get_agent_by_id(agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    if body.confirm_name != agent.name:
+        raise HTTPException(
+            status_code=400, detail="Type the agent's name exactly to confirm"
+        )
+    try:
+        deleted = agent_deletion.delete_agent_completely(agent_id)
+    except Exception:
+        record_audit(
+            admin,
+            "agent.delete",
+            "agent",
+            agent_id,
+            agent.name,
+            "Deleting agent failed",
+            outcome="failure",
+        )
+        raise
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    record_audit(
+        admin,
+        "agent.delete",
+        "agent",
+        agent_id,
+        agent.name,
+        "Deleted agent with its documents, vectors and progress",
+    )
+    return Response(status_code=204)
 
 
 @router.get("/users", response_model=AdminUserPage)

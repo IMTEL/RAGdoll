@@ -81,8 +81,9 @@ def progress_store(monkeypatch):
     """A fresh in-memory progress DAO, installed in every route module."""
     from src.rag_service.dao.progress.mongodb_progress_dao import MongoDBProgressDAO
     from src.routes import debug, progress, upload
+    from src.services import agent_deletion
 
     dao = MongoDBProgressDAO()
-    for module in (progress, upload, debug):
+    for module in (progress, upload, debug, agent_deletion):
         monkeypatch.setattr(module, "progress_dao", dao)
     return dao

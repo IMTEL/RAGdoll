@@ -59,6 +59,10 @@ class ProgressDAO(ABC):
     def list_progress_for_agents(self, agent_ids: set[str]) -> list[dict[str, Any]]:
         """All progress entries and upload tasks belonging to ``agent_ids``."""
 
+    @abstractmethod
+    def delete_for_agent(self, agent_id: str) -> int:
+        """Delete the agent's progress entries and upload tasks; returns the count."""
+
     # --- upload tasks ------------------------------------------------------
 
     @abstractmethod

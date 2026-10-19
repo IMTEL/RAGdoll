@@ -54,6 +54,14 @@ class MockProgressDAO(ProgressDAO):
         docs += [d for d in self.uploads.values() if d.get("agent_id") in agent_ids]
         return [normalize_entry(d) for d in docs]
 
+    def delete_for_agent(self, agent_id: str) -> int:
+        before = len(self.progress) + len(self.uploads)
+        self.progress = [d for d in self.progress if d.get("agent_id") != agent_id]
+        self.uploads = {
+            k: d for k, d in self.uploads.items() if d.get("agent_id") != agent_id
+        }
+        return before - len(self.progress) - len(self.uploads)
+
     def create_upload_task(self, entry: dict[str, Any]) -> dict[str, Any]:
         doc = copy.deepcopy(entry)
         doc["updated_at"] = doc.get("updated_at") or utc_now()

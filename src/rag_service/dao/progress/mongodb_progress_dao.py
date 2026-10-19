@@ -92,6 +92,11 @@ class MongoDBProgressDAO(ProgressDAO):
         docs += list(self.upload_collection.find(query).sort("updated_at", ASCENDING))
         return [normalize_entry(doc) for doc in docs]
 
+    def delete_for_agent(self, agent_id: str) -> int:
+        query = {"agent_id": agent_id}
+        deleted = self.collection.delete_many(query).deleted_count
+        return deleted + self.upload_collection.delete_many(query).deleted_count
+
     # --- upload tasks ------------------------------------------------------
 
     def create_upload_task(self, entry: dict[str, Any]) -> dict[str, Any]:

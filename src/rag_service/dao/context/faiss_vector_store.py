@@ -954,6 +954,17 @@ class FAISSVectorStoreManager:
         """
         return self.get_store(agent_id).remove_chunks(chunk_ids)
 
+    def delete_agent(self, agent_id: str) -> None:
+        """Forget an agent's index: evict the cached store and delete its files.
+
+        Taken under the agent's lock, so no search or save of this agent runs
+        at the same time. Missing files are not an error.
+        """
+        with _agent_lock(agent_id):
+            self._stores.pop(agent_id, None)
+            for path in (get_index_path(agent_id), get_metadata_path(agent_id)):
+                path.unlink(missing_ok=True)
+
     def rebuild_index(self, agent_id: str, context_collection=None) -> int:
         """Rebuild an agent's FAISS index from its MongoDB context rows.
 

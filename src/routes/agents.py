@@ -16,6 +16,7 @@ from src.globals import access_service, agent_dao, user_dao
 from src.models.accesskey import AccessKeyCreated, AccessKeyPublic, as_utc
 from src.models.agent import Agent, AgentPublic, Role
 from src.models.users.user import User
+from src.services import agent_deletion
 from src.utils.path_dependencies import (
     agent_with_id,
     get_auth,
@@ -273,7 +274,7 @@ def delete_agent(
     agent_id: str,
     user: Annotated[User, Depends(require_user)],
 ):
-    """Deletes a specific agent by ID.
+    """Deletes a specific agent by ID with its documents, vectors and progress.
 
     Args:
         agent_id (str): The unique identifier of the agent
@@ -281,14 +282,9 @@ def delete_agent(
     Raises:
         HTTPException: If agent not found
     """
-    agent_dao.delete_agent_by_id(agent_id)
-    if agent_id in user.owned_agents:
-        user.owned_agents.remove(agent_id)
-    user_dao.set_user(user)
-    for collaborator in user_dao.get_users_with_agent(agent_id):
-        if agent_id in collaborator.collaborating_agents:
-            collaborator.collaborating_agents.remove(agent_id)
-            user_dao.set_user(collaborator)
+    if not agent_deletion.delete_agent_completely(agent_id):
+        # The agent is already gone; still drop the stale id from its users.
+        agent_deletion.remove_memberships(agent_id)
 
 
 @router.get(
