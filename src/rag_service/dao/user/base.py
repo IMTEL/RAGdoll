@@ -6,7 +6,12 @@ from src.models.users.user import User
 class UserDao(ABC):
     @abstractmethod
     def set_user(self, agent: User) -> User:
-        """Store a new agent configuration and updates if the agent already exists."""
+        """Store a new agent configuration and updates if the agent already exists.
+
+        On update the stored ``disabled`` flag is left as it is; only
+        set_disabled changes it, so a save from an older read (a login
+        refreshing the name) cannot re-enable a disabled user.
+        """
 
     @abstractmethod
     def get_user_by_id(self, agent_id: str) -> User | None:
@@ -39,6 +44,14 @@ class UserDao(ABC):
     @abstractmethod
     def get_users_with_agent(self, agent_id: str) -> list[User]:
         """Retrieve users that own or collaborate on an agent."""
+
+    @abstractmethod
+    def set_disabled(self, user_id: str, disabled: bool) -> bool:
+        """Set the user's ``disabled`` flag with a targeted update.
+
+        Returns:
+            bool: False if the user does not exist
+        """
 
     @abstractmethod
     def is_reachable(self) -> bool:

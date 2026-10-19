@@ -67,3 +67,7 @@ ADMIN_ROLE = "ragdoll-admin"
 
 # 403 detail for every use of an agent an admin has disabled.
 DISABLED_DETAIL = "This agent has been disabled by an administrator"
+
+# 403 detail for every user token of a user an admin has disabled. 403, not
+# 401: the admin app turns a 401 into a new login, which would loop.
+USER_DISABLED_DETAIL = "This account has been disabled"

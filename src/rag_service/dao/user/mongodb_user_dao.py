@@ -2,6 +2,7 @@ import logging
 import re
 
 from bson import ObjectId
+from bson.errors import InvalidId
 from pymongo import ASCENDING, MongoClient
 
 from src.config import Config
@@ -70,9 +71,10 @@ class MongoDBUserDao(UserDao):
                 f"User ID '{user.id}' is not a valid MongoDB ObjectId."
             ) from e
 
-        result = self.collection.update_one(
-            {"_id": object_id}, {"$set": user.model_dump()}
-        )
+        user_doc = user.model_dump()
+        # Only set_disabled (the admin API) changes the disabled flag.
+        user_doc.pop("disabled", None)
+        result = self.collection.update_one({"_id": object_id}, {"$set": user_doc})
 
         if result.matched_count == 0:
             raise ValueError(f"User with ID {user.id} not found")
@@ -157,6 +159,17 @@ class MongoDBUserDao(UserDao):
             }
         )
         return [self._user_from_mongo(user_doc) for user_doc in user_docs]
+
+    def set_disabled(self, user_id: str, disabled: bool) -> bool:
+        """Set ``disabled`` with ``$set`` (no read-modify-write)."""
+        try:
+            object_id = ObjectId(user_id)
+        except (InvalidId, TypeError):
+            return False
+        result = self.collection.update_one(
+            {"_id": object_id}, {"$set": {"disabled": disabled}}
+        )
+        return result.matched_count > 0
 
     def is_reachable(self) -> bool:
         try:

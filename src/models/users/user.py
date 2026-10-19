@@ -19,6 +19,8 @@ class User(BaseModel):
         picture: picture for use on the config site
         owned_agents: the agent_ids of the agents owned by the user
         collaborating_agents: the agent_ids of agents shared with the user
+        disabled: set by an admin; the user's tokens are rejected (403). Only
+            ``UserDao.set_disabled`` changes it.
     """
 
     id: str | None = Field(default=None, description="Unique identifier for the user")
@@ -30,6 +32,7 @@ class User(BaseModel):
     owned_agents: list[str] = Field(default_factory=list)
     collaborating_agents: list[str] = Field(default_factory=list)
     api_keys: list[UserAPIKey] = Field(default_factory=list)
+    disabled: bool = False
 
     def add_api_key(self, api_key: UserAPIKey) -> None:
         self.api_keys.append(api_key)

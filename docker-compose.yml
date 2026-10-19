@@ -129,6 +129,11 @@ services:
       - KEYCLOAK_VERIFY_AUDIENCE=${KEYCLOAK_VERIFY_AUDIENCE:-false}
       - KEYCLOAK_ISSUER=${KEYCLOAK_ISSUER:-${PUBLIC_BASE_URL:-https://iplvr.it.ntnu.no}/realms/${KEYCLOAK_REALM:-ragdoll}}
       - KEYCLOAK_JWKS_URL=${KEYCLOAK_JWKS_URL:-${PUBLIC_BASE_URL:-https://iplvr.it.ntnu.no}/realms/${KEYCLOAK_REALM:-ragdoll}/protocol/openid-connect/certs}
+      # Admin API service account (disabling users). Empty: answers 503.
+      - KEYCLOAK_ADMIN_CLIENT_ID=${KEYCLOAK_ADMIN_CLIENT_ID:-}
+      - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      - KEYCLOAK_ADMIN_BASE_URL=${KEYCLOAK_ADMIN_BASE_URL:-http://keycloak:8080}
+      - KEYCLOAK_ADMIN_TIMEOUT_SECONDS=${KEYCLOAK_ADMIN_TIMEOUT_SECONDS:-10}
       - AUTH_BOOTSTRAP_ENABLED=${AUTH_BOOTSTRAP_ENABLED:-false}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - GPT_MODEL=${GPT_MODEL:-gpt-4o-mini}

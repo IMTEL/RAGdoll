@@ -89,6 +89,21 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "ragdoll-admin-api",
+      "name": "RAGdoll admin API",
+      "description": "Service account the RAGdoll backend uses to disable and enable users and to list ragdoll-admin members. Holds only realm-management view-users and manage-users. Change the secret.",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "ragdoll-admin-api-secret",
+      "protocol": "openid-connect",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [],
+      "webOrigins": []
     }
   ],
   "users": [
@@ -107,6 +122,17 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "service-account-ragdoll-admin-api",
+      "enabled": true,
+      "serviceAccountClientId": "ragdoll-admin-api",
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "manage-users"
+        ]
+      }
     }
   ]
 }

@@ -23,6 +23,8 @@ class MockUserDao(UserDao):
         user.id = str(random.randrange(0, 1000000))
         if existing_user is not None:
             user.id = existing_user.id
+            # Like MongoDB: only set_disabled changes the flag.
+            user.disabled = existing_user.disabled
             self.users.remove(existing_user)
         self.users.append(user)
         return user
@@ -80,6 +82,13 @@ class MockUserDao(UserDao):
             for user in self.users
             if agent_id in user.owned_agents or agent_id in user.collaborating_agents
         ]
+
+    def set_disabled(self, user_id: str, disabled: bool) -> bool:
+        for user in self.users:
+            if user.id == user_id:
+                user.disabled = disabled
+                return True
+        return False
 
     def is_reachable(self) -> bool:
         return True

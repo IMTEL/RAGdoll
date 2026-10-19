@@ -113,6 +113,16 @@ class AdminUserDetail(AdminUserSummary):
     collaborating_agents: list[AdminAgentRef] = Field(default_factory=list)
 
 
+class AdminUserActionResult(AdminUserDetail):
+    """The user after a disable or enable.
+
+    ``keycloak_updated`` is True when the login was also blocked or allowed
+    in Keycloak; False for users of other providers (RAGdoll flag only).
+    """
+
+    keycloak_updated: bool = False
+
+
 class AdminAgentPage(BaseModel):
     items: list[AdminAgentSummary]
     total: int

@@ -9,6 +9,7 @@ from functools import cache
 
 from fastapi import HTTPException
 
+from src.auth.auth_provider.keycloak_auth_provider import KeycloakAuthProvider
 from src.globals import agent_dao, user_dao
 from src.models.accesskey import AccessKeyPublic
 from src.models.admin import (
@@ -44,11 +45,7 @@ def _agent_disabled(agent: Agent) -> bool:
     return agent.disabled_by_admin
 
 
-def _user_disabled(user: User) -> bool:
-    return bool(getattr(user, "disabled", False))
-
-
-def _user_ref(user: User) -> AdminUserRef:
+def user_ref(user: User) -> AdminUserRef:
     return AdminUserRef(id=str(user.id), name=user.name, email=user.email)
 
 
@@ -69,7 +66,7 @@ def _summary_fields(agent: Agent, owner, collaborators, document_count) -> dict:
         "id": str(agent.id),
         "name": agent.name,
         "description": agent.description,
-        "owner": _user_ref(owner) if owner else None,
+        "owner": user_ref(owner) if owner else None,
         "collaborator_count": len(collaborators),
         "disabled": _agent_disabled(agent),
         "llm_provider": agent.llm_provider,
@@ -124,7 +121,7 @@ def get_agent_detail(agent_id: str) -> AdminAgentDetail:
     ]
     return AdminAgentDetail(
         **_summary_fields(agent, owner, collaborators, len(documents)),
-        collaborators=[_user_ref(u) for u in collaborators],
+        collaborators=[user_ref(u) for u in collaborators],
         role_names=[role.name for role in agent.roles],
         embedding_model=agent.embedding_model,
         knowledge_scope=agent.knowledge_scope,
@@ -151,7 +148,7 @@ def _user_summary_fields(user: User) -> dict:
         "name": user.name,
         "email": user.email,
         "auth_provider": user.auth_provider,
-        "disabled": _user_disabled(user),
+        "disabled": user.disabled,
         "owned_agent_count": len(user.owned_agents),
         "collaborating_agent_count": len(user.collaborating_agents),
     }
@@ -190,3 +187,22 @@ def get_user_detail(user_id: str) -> AdminUserDetail:
         owned_agents=[_agent_ref(a) for a in user.owned_agents],
         collaborating_agents=[_agent_ref(a) for a in user.collaborating_agents],
     )
+
+
+def admins_from_keycloak_ids(keycloak_user_ids: list[str]) -> list[AdminUserRef]:
+    """The RAGdoll users behind Keycloak user ids, sorted by name and email.
+
+    Ids of people who have never logged in to RAGdoll have no user and are
+    left out.
+    """
+    provider = KeycloakAuthProvider.get_provider()
+    users = [
+        user
+        for user in (
+            user_dao.get_user_by_provider(provider, kc_id)
+            for kc_id in dict.fromkeys(keycloak_user_ids)
+        )
+        if user is not None
+    ]
+    users.sort(key=lambda u: ((u.name or "").casefold(), (u.email or "").casefold()))
+    return [user_ref(u) for u in users]

@@ -164,6 +164,22 @@ class Config:
             for issuer in os.getenv("KEYCLOAK_ALLOWED_ISSUERS", "").split(",")
             if issuer.strip()
         ]
+        # Service-account client the admin API uses to disable users in
+        # Keycloak (realm-management view-users + manage-users only). Empty
+        # id or secret: disabling Keycloak users answers 503.
+        self.KEYCLOAK_ADMIN_CLIENT_ID = os.getenv("KEYCLOAK_ADMIN_CLIENT_ID", "")
+        self.KEYCLOAK_ADMIN_CLIENT_SECRET = os.getenv(
+            "KEYCLOAK_ADMIN_CLIENT_SECRET", ""
+        )
+        # The URL the backend reaches Keycloak on (internal, e.g.
+        # http://keycloak:8080 in compose).
+        self.KEYCLOAK_ADMIN_BASE_URL = (
+            os.getenv("KEYCLOAK_ADMIN_BASE_URL", "").strip().rstrip("/")
+            or self.KEYCLOAK_BASE_URL
+        )
+        self.KEYCLOAK_ADMIN_TIMEOUT_SECONDS = float(
+            os.getenv("KEYCLOAK_ADMIN_TIMEOUT_SECONDS", "10")
+        )
 
         self.GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "set your id here")
         self.GOOGLE_CLIENT_SECRET = os.getenv(

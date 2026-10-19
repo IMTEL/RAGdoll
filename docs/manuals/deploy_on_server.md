@@ -25,6 +25,24 @@ Keycloak imports `keycloak/realm-ragdoll.json` only when the `ragdoll` realm doe
 
 Admins need the `ragdoll-admin` realm role. On an existing server, create it once: Keycloak admin console → realm `ragdoll` → Realm roles → Create role → name `ragdoll-admin`. Assign it to each admin under Users → the user → Role mapping → Assign role. Unassigning it removes admin access from the user's next token.
 
+### Admin API client (disabling users)
+
+Admins disable and enable users through the Keycloak admin API, using a service-account client that can only view and manage users. New installs get the client `ragdoll-admin-api` from `keycloak/realm-ragdoll.json` with the placeholder secret `ragdoll-admin-api-secret`; regenerate it (Clients → `ragdoll-admin-api` → Credentials → Regenerate) before using it. On an existing server, create it once:
+
+1. Keycloak admin console → realm `ragdoll` → Clients → Create client. Client ID `ragdoll-admin-api`, type OpenID Connect.
+2. Turn on Client authentication and Service accounts roles. Turn off Standard flow and Direct access grants.
+3. Service accounts roles tab → Assign role → filter by clients → assign `realm-management` `view-users` and `manage-users`. Nothing else.
+4. Credentials tab → copy the client secret.
+5. In the server's `.env`, set:
+   ```
+   KEYCLOAK_ADMIN_CLIENT_ID=ragdoll-admin-api
+   KEYCLOAK_ADMIN_CLIENT_SECRET=<the secret>
+   ```
+   Optional: `KEYCLOAK_ADMIN_BASE_URL` (default `KEYCLOAK_BASE_URL`, `http://keycloak:8080` in compose) and `KEYCLOAK_ADMIN_TIMEOUT_SECONDS` (default 10).
+6. Restart the backend.
+
+Without these variables, disabling or enabling a Keycloak user and the admins list return 503 "User disabling is not configured on this server". Users of other providers can still be disabled; that only sets RAGdoll's own flag.
+
 ## Back up before every deploy
 
 Run from the directory containing `docker-compose.yml` on the server:

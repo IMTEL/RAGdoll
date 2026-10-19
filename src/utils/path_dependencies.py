@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.access_service.base import KeyCheck
 from src.config import Config
-from src.constants import ADMIN_ROLE, DISABLED_DETAIL
+from src.constants import ADMIN_ROLE, DISABLED_DETAIL, USER_DISABLED_DETAIL
 from src.globals import access_service, agent_dao, auth_service
 from src.models.agent import Agent
 from src.models.users.user import User
@@ -81,6 +81,17 @@ def _invalid_token(e: Exception) -> HTTPException:
     )
 
 
+def _reject_disabled_user(user: User) -> User:
+    """Returns ``user``, or raises 403 if an admin has disabled them.
+
+    403, not 401: the admin app answers 401 with a new login, which would
+    loop. Access keys of agents the user owns keep working (spec decision 3).
+    """
+    if user.disabled:
+        raise HTTPException(status_code=403, detail=USER_DISABLED_DETAIL)
+    return user
+
+
 def get_optional_user(
     authorize: Annotated[str, Depends(get_auth)],
 ) -> User | str:
@@ -95,6 +106,7 @@ def get_optional_user(
     Raises:
         HTTPException: 401 if a JWT-shaped token fails validation (expired, bad
             signature, identity provider unreachable)
+        HTTPException: 403 if the user has been disabled by an admin
 
     Returns:
         User | str: the authenticated user, or the string as an access key
@@ -102,11 +114,12 @@ def get_optional_user(
     if not is_jwt_shaped(authorize):
         return authorize
     try:
-        return auth_service.get_authenticated_user(authorize)
+        user = auth_service.get_authenticated_user(authorize)
     except HTTPException:
         raise
     except Exception as e:
         raise _invalid_token(e) from e
+    return _reject_disabled_user(user)
 
 
 def require_user(maybe_user: Annotated[User | str, Depends(get_optional_user)]) -> User:
@@ -133,13 +146,15 @@ def _user_with_roles(authorize: str) -> tuple[User, frozenset[str]]:
 
     Raises:
         HTTPException: 401 if the token fails validation
+        HTTPException: 403 if the user has been disabled by an admin
     """
     try:
-        return auth_service.get_authenticated_user_with_roles(authorize)
+        user, roles = auth_service.get_authenticated_user_with_roles(authorize)
     except HTTPException:
         raise
     except Exception as e:
         raise _invalid_token(e) from e
+    return _reject_disabled_user(user), roles
 
 
 def get_user_with_roles(

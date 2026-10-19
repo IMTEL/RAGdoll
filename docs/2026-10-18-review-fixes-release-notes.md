@@ -51,6 +51,10 @@ Branch `admin-feature`.
 - The role is read from the access token's `realm_access.roles` on every request and never stored in RAGdoll. Removing it takes effect with the user's next token.
 - `GET /admin/me` tells a logged-in user whether they are an admin (`is_admin`). The other `/admin` routes return 403 without the role, and 403 for access keys.
 - With `DISABLE_AUTH`, the mock user is an admin.
+- **Disable and enable users** (`POST /admin/users/{id}/disable` and `/enable`). For Keycloak users the backend first sets `enabled` in Keycloak, then RAGdoll's own `User.disabled` flag. If Keycloak fails (unreachable, timeout, user not found) the answer is 502 with the reason, the RAGdoll flag is left as it was, and a failure entry is audited. Users of other providers get the RAGdoll flag only (`keycloak_updated: false`). An admin can't disable their own account (400).
+- A disabled user's tokens get **403** "This account has been disabled" on every route at once, without waiting for the token to expire. Access keys of agents they own keep working until an admin transfers or disables those agents.
+- `GET /admin/admins` lists the members of `ragdoll-admin` read from Keycloak. Admin membership can only be changed in Keycloak.
+- **Deploy step: create the `ragdoll-admin-api` client by hand** on existing servers and put its secret in `.env`. See "Admin API client" in `docs/manuals/deploy_on_server.md`. New env vars: `KEYCLOAK_ADMIN_CLIENT_ID`, `KEYCLOAK_ADMIN_CLIENT_SECRET` (both empty by default: user disabling answers 503 for Keycloak users), `KEYCLOAK_ADMIN_BASE_URL` (default `KEYCLOAK_BASE_URL`), `KEYCLOAK_ADMIN_TIMEOUT_SECONDS` (default 10). New installs get the client from the realm file with a placeholder secret that must be regenerated.
 
 ## Follow-ups (not done)
 - **F1, RAGdollConfig.** Switch stored-provider-key selection from `raw_key` to `llm_api_key_id` / `embedding_api_key_id`. Update access-key display: show plaintext on creation, use `prefix`, and offer "Show" for `revealable` keys (done on RAGdollConfig `review-fixes`). Call sites are listed in the Task 12 report.

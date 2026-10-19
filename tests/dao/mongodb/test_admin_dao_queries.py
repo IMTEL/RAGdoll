@@ -57,3 +57,28 @@ def test_list_users_search_and_paging():
         assert total >= 3
     finally:
         dao.collection.delete_many({"id": {"$in": [u.id for u in created]}})
+
+
+def test_user_disabled_flag_only_changes_through_set_disabled():
+    dao = MongoDBUserDao()
+    user = dao.set_user(
+        User(auth_provider="test", provider_user_id=f"dis-{uuid.uuid4().hex}")
+    )
+    try:
+        stale = dao.get_user_by_id(user.id)
+        assert stale.disabled is False
+        assert dao.set_disabled(user.id, True) is True
+        assert dao.get_user_by_id(user.id).disabled is True
+
+        # A whole-user save from an older read keeps the flag.
+        stale.name = "Renamed"
+        dao.set_user(stale)
+        stored = dao.get_user_by_id(user.id)
+        assert stored.name == "Renamed" and stored.disabled is True
+
+        assert dao.set_disabled(user.id, False) is True
+        assert dao.get_user_by_id(user.id).disabled is False
+        assert dao.set_disabled("not-an-object-id", True) is False
+        assert dao.set_disabled("0" * 24, True) is False
+    finally:
+        dao.collection.delete_many({"id": user.id})

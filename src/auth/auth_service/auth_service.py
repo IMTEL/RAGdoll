@@ -6,11 +6,24 @@ from fastapi import HTTPException
 from src.auth.auth_provider.base import AuthProvider
 from src.auth.auth_service.base import BaseAuthService
 from src.config import Config
+from src.constants import USER_DISABLED_DETAIL
 from src.models.users.user import User
 from src.rag_service.dao.user.base import UserDao
 
 
 logger = logging.getLogger(__name__)
+
+
+def _reject_disabled(user: User) -> None:
+    """403 for a user an admin has disabled.
+
+    Checked on every token, so a disabled user is locked out at once and not
+    only when their token expires. 403, not 401: the admin app answers 401
+    with a new login, which would loop.
+    """
+    if user.disabled:
+        logger.info(f"Rejected token of disabled user {user.id}")
+        raise HTTPException(status_code=403, detail=USER_DISABLED_DETAIL)
 
 
 class AuthService(BaseAuthService):
@@ -32,6 +45,7 @@ class AuthService(BaseAuthService):
             raise ValueError("Login failed")
         if user.id is None:
             raise ValueError("Login failed: user has no local id")
+        _reject_disabled(user)
         return user
 
     def get_authenticated_user_with_roles(
@@ -47,6 +61,7 @@ class AuthService(BaseAuthService):
             raise ValueError("Login failed")
         if user.id is None:
             raise ValueError("Login failed: user has no local id")
+        _reject_disabled(user)
         return user, roles
 
     def auth(self, authorize: str | None, agent_id: str):

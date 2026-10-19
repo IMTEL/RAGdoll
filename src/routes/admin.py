@@ -5,14 +5,18 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
-from src.globals import agent_dao, audit_dao
+from src.auth.auth_provider.keycloak_auth_provider import KeycloakAuthProvider
+from src.auth.keycloak_admin import KeycloakAdminError, get_keycloak_admin_client
+from src.globals import agent_dao, audit_dao, user_dao
 from src.models.admin import (
     AdminAgentDetail,
     AdminAgentPage,
     AdminCollaboratorRequest,
     AdminTransferOwnerRequest,
+    AdminUserActionResult,
     AdminUserDetail,
     AdminUserPage,
+    AdminUserRef,
     AuditAction,
     AuditEntry,
     AuditPage,
@@ -346,3 +350,98 @@ def get_user(
 ) -> AdminUserDetail:
     """One user with the agents they own and collaborate on."""
     return admin_views.get_user_detail(user_id)
+
+
+_not_configured = HTTPException(
+    status_code=503, detail="User disabling is not configured on this server"
+)
+
+
+def _set_user_disabled(
+    admin: User, user_id: str, disabled: bool
+) -> AdminUserActionResult:
+    """Block or allow the user in Keycloak first, then set the RAGdoll flag.
+
+    If Keycloak fails, the RAGdoll flag is left unchanged so both stay in
+    step, and the failure is audited.
+    """
+    user = user_dao.get_user_by_id(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if disabled and user.id == admin.id:
+        raise HTTPException(
+            status_code=400, detail="You can't disable your own account"
+        )
+    action = "user.disable" if disabled else "user.enable"
+    verb = "Disabled" if disabled else "Enabled"
+    doing = "Disabling" if disabled else "Enabling"
+    is_keycloak_user = user.auth_provider == KeycloakAuthProvider.get_provider()
+
+    if is_keycloak_user:
+        client = get_keycloak_admin_client()
+        if client is None:
+            raise _not_configured
+        try:
+            client.set_user_enabled(user.provider_user_id, not disabled)
+        except KeycloakAdminError as e:
+            record_audit(
+                admin,
+                action,
+                "user",
+                str(user.id),
+                user.email or user.name,
+                f"{doing} user failed in Keycloak: {e.message}",
+                outcome="failure",
+            )
+            raise HTTPException(status_code=502, detail=e.message) from e
+
+    summary = f"{verb} user"
+    if user.disabled == disabled:
+        summary += f" (it already was {verb.lower()})"
+    summary += (
+        " in Keycloak and RAGdoll"
+        if is_keycloak_user
+        else f" in RAGdoll only ({user.auth_provider} login)"
+    )
+    user_dao.set_disabled(str(user.id), disabled)
+    record_audit(admin, action, "user", str(user.id), user.email or user.name, summary)
+    return AdminUserActionResult(
+        **admin_views.get_user_detail(str(user.id)).model_dump(),
+        keycloak_updated=is_keycloak_user,
+    )
+
+
+@router.post("/users/{user_id}/disable", response_model=AdminUserActionResult)
+def disable_user(
+    user_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminUserActionResult:
+    """Locks the user out of RAGdoll and, for Keycloak users, out of login.
+
+    Their tokens get 403 at once. Access keys of agents they own keep
+    working until an admin transfers or disables those agents.
+    """
+    return _set_user_disabled(admin, user_id, True)
+
+
+@router.post("/users/{user_id}/enable", response_model=AdminUserActionResult)
+def enable_user(
+    user_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminUserActionResult:
+    """Lets the user log in and use RAGdoll again."""
+    return _set_user_disabled(admin, user_id, False)
+
+
+@router.get("/admins", response_model=list[AdminUserRef])
+def list_admins(_admin: Annotated[User, Depends(require_admin)]) -> list[AdminUserRef]:
+    """Read-only: the members of the ``ragdoll-admin`` role in Keycloak.
+
+    Membership is managed in Keycloak only; RAGdoll cannot change it.
+    """
+    client = get_keycloak_admin_client()
+    if client is None:
+        raise _not_configured
+    try:
+        member_ids = client.list_role_members(ADMIN_ROLE)
+    except KeycloakAdminError as e:
+        raise HTTPException(status_code=502, detail=e.message) from e
+    return admin_views.admins_from_keycloak_ids(member_ids)
