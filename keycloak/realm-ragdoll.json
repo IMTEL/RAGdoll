@@ -5,6 +5,14 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "ragdoll-admin",
+        "description": "RAGdoll administrators"
+      }
+    ]
+  },
   "smtpServer": {
     "host": "${SMTP_HOST:mailpit}",
     "port": "${SMTP_PORT:1025}",

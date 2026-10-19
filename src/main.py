@@ -11,6 +11,7 @@ from jwt.exceptions import PyJWTError
 from src.config import Config
 from src.constants import LOGGING_CONFIG
 from src.routes import (
+    admin,
     agents,
     api_keys,
     chat,
@@ -99,6 +100,9 @@ app.include_router(translation.router)
 
 # Transliteration router
 app.include_router(transliteration.router)
+
+# Admin router
+app.include_router(admin.router)
 
 
 @app.get("/")

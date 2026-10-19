@@ -19,6 +19,7 @@ from src.auth.auth_service.auth_service import AuthService
 from src.main import app
 from src.models.agent import Agent
 from src.models.users.user import User
+from src.routes import admin as admin_routes
 from src.routes import agents as agents_routes
 from src.routes import chat as chat_routes
 from src.routes import upload as upload_routes
@@ -32,11 +33,29 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def make_jwt(subject: str) -> str:
-    """Build a JWT-shaped token (unsigned) whose subject is ``subject``."""
+def make_jwt(subject: str, roles: list[str] | None = None) -> str:
+    """Build a JWT-shaped token (unsigned) whose subject is ``subject``.
+
+    ``roles`` go in ``realm_access.roles``; with None the claim is left out.
+    """
+    claims: dict = {"sub": subject}
+    if roles is not None:
+        claims["realm_access"] = {"roles": roles}
     header = _b64url(json.dumps({"alg": "none", "typ": "JWT"}).encode())
-    payload = _b64url(json.dumps({"sub": subject}).encode())
+    payload = _b64url(json.dumps(claims).encode())
     return f"{header}.{payload}.{_b64url(b'signature')}"
+
+
+def _jwt_claims(token: str) -> dict:
+    """Decode the unsigned payload of a ``make_jwt`` token; {} if it is not one."""
+    try:
+        payload = token.split(".")[1]
+        decoded = json.loads(
+            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+        )
+    except (IndexError, ValueError):
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
 
 
 # A JWT-shaped token the fake identity provider rejects (like an expired one).
@@ -44,12 +63,23 @@ INVALID_JWT = make_jwt("expired-user")
 
 
 class _FakeIdentityProvider(MockAuthProvider):
-    """MockAuthProvider that rejects ``INVALID_JWT`` the way PyJWT would."""
+    """MockAuthProvider that rejects ``INVALID_JWT`` the way PyJWT would.
+
+    Users are keyed by the token's subject, so tokens with different roles
+    resolve to the same user, as with Keycloak.
+    """
 
     def get_authenticated_user(self, token: str) -> User | None:
         if token == INVALID_JWT:
             raise ValueError("Signature has expired")
-        return super().get_authenticated_user(token)
+        return super().get_authenticated_user(_jwt_claims(token).get("sub") or token)
+
+    def get_authenticated_user_with_roles(
+        self, token: str
+    ) -> tuple[User | None, frozenset[str]]:
+        user = self.get_authenticated_user(token)
+        roles = _jwt_claims(token).get("realm_access", {}).get("roles", [])
+        return user, frozenset(roles)
 
 
 def sample_agent(name: str = "Test Agent") -> Agent:
@@ -72,13 +102,15 @@ class AuthEnv:
     user_dao: MockUserDao
     access_service: AccessService
 
-    def add_user(self, subject: str, **fields) -> tuple[User, str]:
+    def add_user(
+        self, subject: str, roles: list[str] | None = None, **fields
+    ) -> tuple[User, str]:
         """Register a user that the fake provider resolves from the returned token."""
-        token = make_jwt(subject)
+        token = make_jwt(subject, roles)
         user = self.user_dao.set_user(
             User(
                 auth_provider=MockAuthProvider.get_provider(),
-                provider_user_id=token,
+                provider_user_id=subject,
                 **fields,
             )
         )
@@ -100,6 +132,14 @@ def auth_env(monkeypatch) -> AuthEnv:
         monkeypatch.setattr(module, "access_service", access_service)
         monkeypatch.setattr(module, "agent_dao", agent_dao)
     monkeypatch.setattr(path_dependencies, "auth_service", auth_service)
+    # Admin routes resolve these from src.globals once they use them.
+    for name, value in (
+        ("auth_service", auth_service),
+        ("user_dao", user_dao),
+        ("agent_dao", agent_dao),
+    ):
+        if hasattr(admin_routes, name):
+            monkeypatch.setattr(admin_routes, name, value)
     # Stored provider-key references resolve against the same users.
     for module in (agents_routes, pipeline, upload_routes):
         monkeypatch.setattr(module, "user_dao", user_dao)

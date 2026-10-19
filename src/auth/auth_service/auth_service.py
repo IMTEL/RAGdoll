@@ -34,6 +34,21 @@ class AuthService(BaseAuthService):
             raise ValueError("Login failed: user has no local id")
         return user
 
+    def get_authenticated_user_with_roles(
+        self, authorize: str, provider: str = "keycloak"
+    ) -> tuple[User, frozenset[str]]:
+        if authorize is None:
+            logger.warning("No authorization provided")
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        auth_provider: AuthProvider = self.auth_provider_factory(provider, self.user_db)
+        user, roles = auth_provider.get_authenticated_user_with_roles(authorize)
+        if user is None:
+            logger.error("Did not manage to find or create user")
+            raise ValueError("Login failed")
+        if user.id is None:
+            raise ValueError("Login failed: user has no local id")
+        return user, roles
+
     def auth(self, authorize: str | None, agent_id: str):
         if authorize is None:
             logger.warning("No authorization provided")

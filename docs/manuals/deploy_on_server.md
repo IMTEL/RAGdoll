@@ -21,6 +21,10 @@ All persistent data is in named Docker volumes (see `docker-compose.yml`):
 
 Keycloak imports `keycloak/realm-ragdoll.json` only when the `ragdoll` realm does not exist yet. On an existing server the import is skipped, so users are never overwritten, but changes to that file must be applied by hand in the Keycloak admin console.
 
+### Admin role
+
+Admins need the `ragdoll-admin` realm role. On an existing server, create it once: Keycloak admin console → realm `ragdoll` → Realm roles → Create role → name `ragdoll-admin`. Assign it to each admin under Users → the user → Role mapping → Assign role. Unassigning it removes admin access from the user's next token.
+
 ## Back up before every deploy
 
 Run from the directory containing `docker-compose.yml` on the server:

@@ -45,6 +45,13 @@ Branch `review-fixes`. It implements `docs/superpowers/plans/2026-10-18-review-f
 ## /ask behaviour
 - **New agent setting `knowledge_scope`.** `documents_first` (the default, also for existing agents) prefers the uploaded documents and cites them, but answers from general knowledge when they don't cover the question. Such answers carry no citations and `grounded=false`. `documents_only` answers only from the documents and says so when they don't cover the question (the stricter behaviour from earlier in this release). It is set in the agent create/edit forms.
 
+## Admin feature
+Branch `admin-feature`.
+- **Deploy step: create the admin role by hand.** An existing realm is never re-imported. In the Keycloak admin console, realm `ragdoll` → Realm roles → Create role `ragdoll-admin` (description "RAGdoll administrators"). Then assign it to each admin: Users → the user → Role mapping → Assign role → `ragdoll-admin`. New installs get the role from `keycloak/realm-ragdoll.json`.
+- The role is read from the access token's `realm_access.roles` on every request and never stored in RAGdoll. Removing it takes effect with the user's next token.
+- `GET /admin/me` tells a logged-in user whether they are an admin (`is_admin`). The other `/admin` routes return 403 without the role, and 403 for access keys.
+- With `DISABLE_AUTH`, the mock user is an admin.
+
 ## Follow-ups (not done)
 - **F1, RAGdollConfig.** Switch stored-provider-key selection from `raw_key` to `llm_api_key_id` / `embedding_api_key_id`. Update access-key display: show plaintext on creation, use `prefix`, and offer "Show" for `revealable` keys (done on RAGdollConfig `review-fixes`). Call sites are listed in the Task 12 report.
 - **Admin feature.** Designed but not started:

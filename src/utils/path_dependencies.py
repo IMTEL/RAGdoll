@@ -6,6 +6,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.config import Config
+from src.constants import ADMIN_ROLE
 from src.globals import access_service, agent_dao, auth_service
 from src.models.agent import Agent
 from src.models.users.user import User
@@ -70,6 +71,15 @@ def is_jwt_shaped(token: str) -> bool:
     return _JWT_SHAPE.fullmatch(token) is not None
 
 
+def _invalid_token(e: Exception) -> HTTPException:
+    logger.warning(f"Rejected bearer token that failed JWT validation: {e}")
+    return HTTPException(
+        status_code=401,
+        detail="Invalid or expired token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 def get_optional_user(
     authorize: Annotated[str, Depends(get_auth)],
 ) -> User | str:
@@ -95,12 +105,7 @@ def get_optional_user(
     except HTTPException:
         raise
     except Exception as e:
-        logger.warning(f"Rejected bearer token that failed JWT validation: {e}")
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from e
+        raise _invalid_token(e) from e
 
 
 def require_user(maybe_user: Annotated[User | str, Depends(get_optional_user)]) -> User:
@@ -120,6 +125,60 @@ def require_user(maybe_user: Annotated[User | str, Depends(get_optional_user)]) 
             status_code=403, detail="You need to be a user to access this path"
         )
     return maybe_user
+
+
+def _user_with_roles(authorize: str) -> tuple[User, frozenset[str]]:
+    """Validates a JWT-shaped user token and returns the user and its realm roles.
+
+    Raises:
+        HTTPException: 401 if the token fails validation
+    """
+    try:
+        return auth_service.get_authenticated_user_with_roles(authorize)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise _invalid_token(e) from e
+
+
+def get_user_with_roles(
+    authorize: Annotated[str, Depends(get_auth)],
+) -> tuple[User, frozenset[str]]:
+    """Like ``require_user``, and also returns the token's realm roles.
+
+    Raises:
+        HTTPException: 403 if the bearer is not a user token (an access key)
+        HTTPException: 401 if the user token fails validation
+    """
+    if not is_jwt_shaped(authorize):
+        raise HTTPException(
+            status_code=403, detail="You need to be a user to access this path"
+        )
+    return _user_with_roles(authorize)
+
+
+def require_admin(authorize: Annotated[str, Depends(get_auth)]) -> User:
+    """Requires a user token that carries the ``ragdoll-admin`` realm role.
+
+    The role is read from the token on every request, so removing it in
+    Keycloak takes effect with the next token.
+
+    Raises:
+        HTTPException: 403 if the bearer is not a user token (an access key)
+        HTTPException: 401 if the user token fails validation
+        HTTPException: 403 if the token lacks the admin role
+
+    Returns:
+        User: the admin user
+    """
+    if not is_jwt_shaped(authorize):
+        raise HTTPException(
+            status_code=403, detail="Admin access requires a user login"
+        )
+    user, roles = _user_with_roles(authorize)
+    if ADMIN_ROLE not in roles:
+        raise HTTPException(status_code=403, detail="Admin role required")
+    return user
 
 
 def require_user_has_agent_ownership(

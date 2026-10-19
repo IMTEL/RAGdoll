@@ -22,3 +22,12 @@ class BaseAuthService:
         raises an HTTP exception when there is no jwt-token or no user
 
         """
+
+    @abstractmethod
+    def get_authenticated_user_with_roles(
+        self, authorize: str
+    ) -> tuple[User, frozenset[str]]:
+        """Like get_authenticated_user, and also returns the token's realm roles.
+
+        Roles are read from the token on every call and never stored on the user.
+        """

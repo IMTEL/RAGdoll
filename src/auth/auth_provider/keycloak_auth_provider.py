@@ -21,6 +21,7 @@ class KeycloakUserData:
     name: str | None
     email: str | None
     picture: str | None
+    roles: frozenset[str] = frozenset()
 
 
 class KeycloakAuthProvider(AuthProvider):
@@ -47,7 +48,15 @@ class KeycloakAuthProvider(AuthProvider):
         self.user_db = user_db
 
     def get_authenticated_user(self, token: str) -> User | None:
+        return self._upsert_user(self.authenticate_user(token))
+
+    def get_authenticated_user_with_roles(
+        self, token: str
+    ) -> tuple[User | None, frozenset[str]]:
         user_data = self.authenticate_user(token)
+        return self._upsert_user(user_data), user_data.roles
+
+    def _upsert_user(self, user_data: KeycloakUserData) -> User | None:
         user = self.user_db.get_user_by_provider(
             KeycloakAuthProvider.get_provider(), user_data.id
         )
@@ -77,7 +86,20 @@ class KeycloakAuthProvider(AuthProvider):
         name = claims.get("name") or claims.get("preferred_username")
         email = claims.get("email")
         picture = claims.get("picture")
-        return KeycloakUserData(provider_user_id, name, email, picture)
+        return KeycloakUserData(
+            provider_user_id, name, email, picture, self._realm_roles(claims)
+        )
+
+    @staticmethod
+    def _realm_roles(claims: dict[str, Any]) -> frozenset[str]:
+        """The token's realm_access.roles; none when the claim is absent or malformed."""
+        realm_access = claims.get("realm_access")
+        if not isinstance(realm_access, dict):
+            return frozenset()
+        roles = realm_access.get("roles", [])
+        if not isinstance(roles, list):
+            return frozenset()
+        return frozenset(role for role in roles if isinstance(role, str))
 
     def _decode_token(self, token: str) -> dict[str, Any]:
         signing_key = self.jwks_client.get_signing_key_from_jwt(token)

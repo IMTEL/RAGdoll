@@ -60,3 +60,7 @@ SUPPORTED_EMBEDDING_PROVIDERS = [
     {"id": "openai", "label": "OpenAI"},
     {"id": "gemini", "label": "Google Gemini"},
 ]
+
+# Keycloak realm role that grants access to the /admin routes. Read from the
+# access token's realm_access.roles claim on every request; never stored.
+ADMIN_ROLE = "ragdoll-admin"
