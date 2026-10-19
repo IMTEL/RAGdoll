@@ -5,8 +5,9 @@ from typing import Annotated, Literal
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from src.access_service.base import KeyCheck
 from src.config import Config
-from src.constants import ADMIN_ROLE
+from src.constants import ADMIN_ROLE, DISABLED_DETAIL
 from src.globals import access_service, agent_dao, auth_service
 from src.models.agent import Agent
 from src.models.users.user import User
@@ -224,6 +225,26 @@ def require_user_has_agent_access(
     return True
 
 
+def agent_disabled_error() -> HTTPException:
+    """403 for any use of an agent that an admin has disabled."""
+    return HTTPException(status_code=403, detail=DISABLED_DETAIL)
+
+
+def require_agent_enabled(agent: Agent) -> Agent:
+    """Returns ``agent``, or raises 403 if an admin has disabled it."""
+    if agent.disabled_by_admin:
+        raise agent_disabled_error()
+    return agent
+
+
+def key_is_for_disabled_agent(agent_id: str, access_key: str) -> bool:
+    """After ``authenticate`` failed: was the key valid, but the agent disabled?
+
+    Only a valid key learns that the agent is disabled.
+    """
+    return access_service.check_key(agent_id, access_key) is KeyCheck.AGENT_DISABLED
+
+
 def agent_with_id(agent_id: str) -> Agent:
     """Can be used as a dependency with the argument "agent_id".
 
@@ -251,8 +272,12 @@ def has_agent_call_access(
         agent_id (str): the agent id
         authorize (Annotated[User | str, Depends): the user, or the access key
 
+    Users still get a disabled agent (owners may fix it, spec decision 2);
+    routes that use the agent check ``require_agent_enabled`` themselves.
+
     Raises:
-        HTTPException: 403 if the access key is not valid for the agent
+        HTTPException: 403 if the access key is not valid for the agent, or
+            (with ``DISABLED_DETAIL``) if it is valid but the agent is disabled
         HTTPException: 404 if the user has no access to the agent, or it does not exist
 
     Returns:
@@ -261,6 +286,8 @@ def has_agent_call_access(
     if isinstance(authorize, User):
         require_user_has_agent_access(agent_id, authorize)
     elif not access_service.authenticate(agent_id, authorize):
+        if key_is_for_disabled_agent(agent_id, authorize):
+            raise agent_disabled_error()
         raise _not_authorized
     return agent_with_id(agent_id)
 

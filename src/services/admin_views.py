@@ -40,7 +40,7 @@ def _context_dao() -> ContextDAO:
 
 
 def _agent_disabled(agent: Agent) -> bool:
-    return bool(getattr(agent, "disabled_by_admin", False))
+    return agent.disabled_by_admin
 
 
 def _user_disabled(user: User) -> bool:

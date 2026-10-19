@@ -2,10 +2,10 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from src.globals import audit_dao
+from src.globals import agent_dao, audit_dao
 from src.models.admin import (
     AdminAgentDetail,
     AdminAgentPage,
@@ -131,6 +131,47 @@ def get_agent(
 ) -> AdminAgentDetail:
     """One agent's metadata, members, documents and access keys; no content."""
     return admin_views.get_agent_detail(agent_id)
+
+
+def _set_agent_disabled(admin: User, agent_id: str, disabled: bool) -> AdminAgentDetail:
+    agent = agent_dao.get_agent_by_id(agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    verb = "Disabled" if disabled else "Enabled"
+    if agent.disabled_by_admin == disabled:
+        summary = f"{verb} agent (it already was {verb.lower()})"
+    else:
+        summary = f"{verb} agent"
+    agent_dao.set_disabled(str(agent.id), disabled)
+    record_audit(
+        admin,
+        "agent.disable" if disabled else "agent.enable",
+        "agent",
+        str(agent.id),
+        agent.name,
+        summary,
+    )
+    return admin_views.get_agent_detail(str(agent.id))
+
+
+@router.post("/agents/{agent_id}/disable", response_model=AdminAgentDetail)
+def disable_agent(
+    agent_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminAgentDetail:
+    """Blocks all use of the agent (chat, access keys, new and revealed keys).
+
+    Owners and collaborators can still edit, fix and delete it, but cannot
+    re-enable it.
+    """
+    return _set_agent_disabled(admin, agent_id, True)
+
+
+@router.post("/agents/{agent_id}/enable", response_model=AdminAgentDetail)
+def enable_agent(
+    agent_id: str, admin: Annotated[User, Depends(require_admin)]
+) -> AdminAgentDetail:
+    """Lets the agent be used again."""
+    return _set_agent_disabled(admin, agent_id, False)
 
 
 @router.get("/users", response_model=AdminUserPage)

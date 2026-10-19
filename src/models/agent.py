@@ -159,6 +159,9 @@ class Agent(AgentBase):
     llm_api_key: str = Field(..., description="LLM service API key")
     access_key: list[AccessKey] = Field(default_factory=list)
     embedding_api_key: str = Field(..., description="Embedding service API key")
+    # Set only through the admin API (AgentDAO.set_disabled): agent create and
+    # update ignore it, so owners cannot clear it.
+    disabled_by_admin: bool = False
 
     def get_role_by_name(self, role_name: str) -> Role | None:
         """Retrieve a role by its name.
@@ -185,6 +188,7 @@ class AgentPublic(AgentBase):
     access_key: list[AccessKeyPublic] = Field(default_factory=list)
     has_llm_api_key: bool = False
     has_embedding_api_key: bool = False
+    disabled_by_admin: bool = False
 
     @classmethod
     def from_agent(
@@ -198,7 +202,12 @@ class AgentPublic(AgentBase):
                 callers that authenticated with an access key)
         """
         fields = agent.model_dump(
-            exclude={"llm_api_key", "embedding_api_key", "access_key"}
+            exclude={
+                "llm_api_key",
+                "embedding_api_key",
+                "access_key",
+                "disabled_by_admin",
+            }
         )
         access_keys = (
             [AccessKeyPublic.model_validate(k.model_dump()) for k in agent.access_key]
@@ -212,4 +221,5 @@ class AgentPublic(AgentBase):
             has_embedding_api_key=bool(
                 agent.embedding_api_key or agent.embedding_api_key_id
             ),
+            disabled_by_admin=agent.disabled_by_admin,
         )

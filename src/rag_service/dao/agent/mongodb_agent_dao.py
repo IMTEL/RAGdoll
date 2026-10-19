@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 
 from bson import ObjectId
+from bson.errors import InvalidId
 from pymongo import MongoClient
 
 from src.config import Config
@@ -97,6 +98,8 @@ class MongoDBAgentDAO(AgentDAO):
             # Keys change only through the targeted $push/$pull/$set methods,
             # so a whole-agent update from a stale read cannot drop one.
             agent_dict.pop("access_key", None)
+            # Only set_disabled (the admin API) changes the disabled flag.
+            agent_dict.pop("disabled_by_admin", None)
 
             try:
                 object_id = ObjectId(agent_id)
@@ -183,6 +186,17 @@ class MongoDBAgentDAO(AgentDAO):
             {"$pull": {"access_key": {"id": {"$in": list(key_ids)}}}},
         )
         return result.modified_count > 0
+
+    def set_disabled(self, agent_id: str, disabled: bool) -> bool:
+        """Set ``disabled_by_admin`` with ``$set`` (no read-modify-write)."""
+        try:
+            object_id = ObjectId(agent_id)
+        except (InvalidId, TypeError):
+            return False
+        result = self.collection.update_one(
+            {"_id": object_id}, {"$set": {"disabled_by_admin": disabled}}
+        )
+        return result.matched_count > 0
 
     def is_reachable(self) -> bool:
         """Verify MongoDB connection health.

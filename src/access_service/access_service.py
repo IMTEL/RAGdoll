@@ -5,7 +5,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from src.access_service.base import AbstractAccessService
+from src.access_service.base import AbstractAccessService, KeyCheck
 from src.models.accesskey import (
     AccessKey,
     AccessKeyCreated,
@@ -144,13 +144,21 @@ class AccessService(AbstractAccessService):
         )
 
     def authenticate(self, agent_id: str, access_key: str) -> bool:
+        """True if the key is valid and the agent is not disabled by an admin."""
+        return self.check_key(agent_id, access_key) is KeyCheck.VALID
+
+    def check_key(self, agent_id: str, access_key: str) -> KeyCheck:
+        """Checks the key; a disabled agent is reported only to a valid key.
+
+        So a caller without a valid key cannot learn that the agent is disabled.
+        """
         if not access_key:
-            return False
+            return KeyCheck.INVALID
         try:
             agent = self.try_get_agent(agent_id)
         except Exception as e:
             logger.warning(f"An exception occured while trying to fetch agent {e}")
-            return False
+            return KeyCheck.INVALID
 
         key_id = parse_access_key(access_key)
         if key_id is not None:
@@ -163,13 +171,17 @@ class AccessService(AbstractAccessService):
         )
         if match is None:
             logger.warning("No matching access key found in agent")
-            return False
+            return KeyCheck.INVALID
 
         now = datetime.now(UTC)
         expiry_date = as_utc(match.expiry_date)
         if expiry_date is not None and expiry_date <= now:
             logger.warning(f"Access key with name : {match.name} has expired")
-            return False
+            return KeyCheck.INVALID
+
+        if agent.disabled_by_admin:
+            logger.warning("Access key used for agent %s, disabled by admin", agent.id)
+            return KeyCheck.AGENT_DISABLED
 
         last_use = as_utc(match.last_use)
         if last_use is None or now - last_use >= LAST_USE_RESOLUTION:
@@ -178,7 +190,7 @@ class AccessService(AbstractAccessService):
             # last_use is informational: a failed write must not deny access.
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"Could not update last_use of access key: {e}")
-        return True
+        return KeyCheck.VALID
 
     def get_access_key_by_id(
         self, agent: Agent, access_key_id: str

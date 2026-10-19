@@ -23,7 +23,8 @@ class AgentDAO(ABC):
         On update the stored ``access_key`` list is left as it is: keys are
         only changed through push_access_key, pull_access_keys and
         touch_access_key, so an update from an older read cannot drop a key
-        that was minted in the meantime.
+        that was minted in the meantime. ``disabled_by_admin`` is likewise
+        left as it is; only set_disabled changes it.
 
         Args:
             agent (Agent): The agent object to persist
@@ -69,6 +70,14 @@ class AgentDAO(ABC):
 
         Returns:
             bool: True if at least one key was removed
+        """
+
+    @abstractmethod
+    def set_disabled(self, agent_id: str, disabled: bool) -> bool:
+        """Set the agent's ``disabled_by_admin`` flag with a targeted update.
+
+        Returns:
+            bool: False if the agent does not exist
         """
 
     @abstractmethod

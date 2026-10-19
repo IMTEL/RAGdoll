@@ -23,6 +23,7 @@ from src.routes import admin as admin_routes
 from src.routes import agents as agents_routes
 from src.routes import chat as chat_routes
 from src.routes import upload as upload_routes
+from src.services import admin_views
 from src.utils import path_dependencies
 from tests.mocks.mock_agent_dao import MockAgentDAO
 from tests.mocks.mock_audit_dao import MockAuditDAO
@@ -144,6 +145,9 @@ def auth_env(monkeypatch) -> AuthEnv:
     ):
         if hasattr(admin_routes, name):
             monkeypatch.setattr(admin_routes, name, value)
+    # Admin views read the same agents and users as the normal routes.
+    monkeypatch.setattr(admin_views, "agent_dao", agent_dao)
+    monkeypatch.setattr(admin_views, "user_dao", user_dao)
     # Stored provider-key references resolve against the same users.
     for module in (agents_routes, pipeline, upload_routes):
         monkeypatch.setattr(module, "user_dao", user_dao)

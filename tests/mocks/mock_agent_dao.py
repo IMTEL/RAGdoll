@@ -42,8 +42,10 @@ class MockAgentDAO(AgentDAO):
             index = int(agent.id)
             if 0 <= index < len(self.agents):
                 # UPDATE EXISTING AGENT. Like MongoDB, keep the stored access
-                # keys: they change only through push/pull/touch.
+                # keys and disabled flag: they change only through
+                # push/pull/touch and set_disabled.
                 agent.access_key = deepcopy(self.agents[index].access_key)
+                agent.disabled_by_admin = self.agents[index].disabled_by_admin
                 self.agents[index] = agent
             else:
                 raise ValueError(f"Agent ID '{agent.id}' does not exist for update.")
@@ -117,6 +119,13 @@ class MockAgentDAO(AgentDAO):
         before = len(agent.access_key)
         agent.access_key = [k for k in agent.access_key if k.id not in set(key_ids)]
         return len(agent.access_key) < before
+
+    def set_disabled(self, agent_id: str, disabled: bool) -> bool:
+        agent = self._stored(agent_id)
+        if agent is None:
+            return False
+        agent.disabled_by_admin = disabled
+        return True
 
     def is_reachable(self) -> bool:
         """Check if DAO is reachable.

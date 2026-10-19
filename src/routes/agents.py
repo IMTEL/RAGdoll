@@ -11,6 +11,7 @@ from src.access_service.access_service import (
     AccessKeyUndecryptableError,
     parse_access_key,
 )
+from src.constants import DISABLED_DETAIL
 from src.globals import access_service, agent_dao, user_dao
 from src.models.accesskey import AccessKeyCreated, AccessKeyPublic, as_utc
 from src.models.agent import Agent, AgentPublic, Role
@@ -20,6 +21,8 @@ from src.utils.path_dependencies import (
     get_auth,
     get_optional_user,
     has_agent_call_access,
+    key_is_for_disabled_agent,
+    require_agent_enabled,
     require_user,
     require_user_has_agent_access,
     require_user_has_agent_ownership,
@@ -171,6 +174,8 @@ def create_agent(
     agent.id = None
     # Access keys are only created through the access-key endpoints.
     agent.access_key = []
+    # Only an admin can disable an agent.
+    agent.disabled_by_admin = False
     _apply_provider_key_choice(agent, None, user, is_owner=True)
     agent = agent_dao.add_agent(agent)
     # Add new agent id to owned agents
@@ -225,6 +230,8 @@ def update_agent(
         is_owner=existing_agent.id in user.owned_agents,
     )
     updated_agent.access_key = existing_agent.access_key
+    # Owners can fix a disabled agent but not re-enable it (spec decision 2).
+    updated_agent.disabled_by_admin = existing_agent.disabled_by_admin
 
     updated_agent = agent_dao.add_agent(updated_agent)
     return _public(updated_agent)
@@ -481,16 +488,16 @@ def agent_info_by_access_key(
                 active_keys += 1
             else:
                 expired_keys += 1
-        if (
-            agent.id
-            and _may_hold_access_key(agent, access_key)
-            and access_service.authenticate(agent.id, access_key)
-        ):
+        if not (agent.id and _may_hold_access_key(agent, access_key)):
+            continue
+        if access_service.authenticate(agent.id, access_key):
             return ExternalAgentInfo(
                 agent_id=agent.id or "",
                 name=agent.name,
                 roles=agent.roles,
             )
+        if key_is_for_disabled_agent(agent.id, access_key):
+            raise HTTPException(status_code=403, detail=DISABLED_DETAIL)
 
     logger.warning(
         "External access-key lookup failed. Header present: %s, agents scanned: %s, keys scanned: %s, active keys: %s, expired keys: %s",
@@ -533,6 +540,9 @@ def new_access_key(
     show it again via ``GET /agents/{agent_id}/accesskeys/{key_id}/reveal``.
     """
     require_user_has_agent_ownership(agent_id, user)
+    agent = agent_dao.get_agent_by_id(agent_id)
+    if agent is not None:
+        require_agent_enabled(agent)
     try:
         expiry = (
             None
@@ -583,8 +593,10 @@ def reveal_access_key(
     """Shows a key created with ``view_once=false`` again.
 
     Only for logged-in owners and collaborators of the agent: callers using an
-    access key get 403 from ``require_user``.
+    access key get 403 from ``require_user``. A disabled agent's keys are not
+    revealed (403).
     """
+    require_agent_enabled(agent)
     try:
         return RevealedAccessKey(key=access_service.reveal_key(agent.id, access_key_id))
     except AccessKeyNotFoundError:
@@ -641,6 +653,7 @@ def chat_access_key(
     require_user_has_agent_access(
         agent.id, user
     )  # Still in place because of the get routes
+    require_agent_enabled(agent)
 
     user_key_suffix = user.id if user and user.id else "demo"
     key_name = f"Chat Access Key - {user_key_suffix}"

@@ -64,3 +64,6 @@ SUPPORTED_EMBEDDING_PROVIDERS = [
 # Keycloak realm role that grants access to the /admin routes. Read from the
 # access token's realm_access.roles claim on every request; never stored.
 ADMIN_ROLE = "ragdoll-admin"
+
+# 403 detail for every use of an agent an admin has disabled.
+DISABLED_DETAIL = "This agent has been disabled by an administrator"

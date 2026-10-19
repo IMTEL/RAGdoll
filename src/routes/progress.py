@@ -6,7 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import ValidationError
 
+from src.access_service.base import KeyCheck
 from src.config import Config
+from src.constants import DISABLED_DETAIL
 from src.globals import access_service, agent_dao, progress_dao
 from src.models.training import ListProgressData, ProgressData
 
@@ -34,6 +36,8 @@ def _authorize_agent_access(agent_id: str | None, access_key: str | None) -> str
             status_code=404, detail=f"Agent with id '{agent_id}' not found"
         )
     if not access_service.authenticate(agent_id, access_key):
+        if access_service.check_key(agent_id, access_key) is KeyCheck.AGENT_DISABLED:
+            raise HTTPException(status_code=403, detail=DISABLED_DETAIL)
         raise HTTPException(status_code=401, detail="Unauthorized access to agent")
     return agent_id
 

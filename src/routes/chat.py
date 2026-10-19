@@ -41,6 +41,7 @@ from src.utils.path_dependencies import (
     get_bearer_token,
     get_optional_user,
     has_agent_call_access,
+    require_agent_enabled,
     require_speech_access,
 )
 from src.whisper_model import warmup_whisper_model
@@ -169,15 +170,19 @@ def ask(command: Command, request: Request):
 def _authorize_command(command: Command, request: Request) -> "Agent":
     """Returns the command's agent if the caller may call it.
 
+    Every ask route goes through here, so a disabled agent answers no one.
+
     Raises:
         HTTPException: 401/403/404 from the bearer or access key checks
+        HTTPException: 403 with ``DISABLED_DETAIL`` if an admin disabled the agent
     """
     # Until further notice we accept both the authorization header and the command access_key
     # Someone else can remove it down the line
     credentials = (
         get_bearer_token(request) if command.access_key is None else command.access_key
     )
-    return has_agent_call_access(command.agent_id, get_optional_user(credentials))
+    agent = has_agent_call_access(command.agent_id, get_optional_user(credentials))
+    return require_agent_enabled(agent)
 
 
 def _answer(command: Command, agent: "Agent") -> dict:
