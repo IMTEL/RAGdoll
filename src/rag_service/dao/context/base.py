@@ -112,6 +112,15 @@ class ContextDAO(ABC):
         """
 
     @abstractmethod
+    def count_chunks_by_document(self, agent_id: str) -> dict[str, int]:
+        """Number of stored chunks per document id for an agent.
+
+        Returns:
+            dict[str, int]: document_id -> chunk count; documents without
+                chunks are absent
+        """
+
+    @abstractmethod
     def is_reachable(self) -> bool:
         """Check if the DAO backend is accessible.
 

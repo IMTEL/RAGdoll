@@ -61,6 +61,19 @@ class MockUserDao(UserDao):
                 break
         return matches
 
+    def list_users(
+        self, search: str | None, skip: int, limit: int
+    ) -> tuple[list[User], int]:
+        needle = (search or "").strip().lower()
+        matches = [
+            user
+            for user in self.users
+            if not needle
+            or needle in (user.name or "").lower()
+            or needle in (user.email or "").lower()
+        ]
+        return [u.model_copy() for u in matches[skip : skip + limit]], len(matches)
+
     def get_users_with_agent(self, agent_id: str) -> list[User]:
         return [
             user

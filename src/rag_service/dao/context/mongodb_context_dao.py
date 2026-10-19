@@ -376,6 +376,16 @@ class MongoDBContextDAO(ContextDAO):
         FAISSVectorStoreManager().remove_chunks(agent_id, chunk_ids)
         return deleted
 
+    def count_chunks_by_document(self, agent_id: str) -> dict[str, int]:
+        """Number of stored chunks per document id for an agent."""
+        rows = self.collection.aggregate(
+            [
+                {"$match": {"agent_id": agent_id}},
+                {"$group": {"_id": "$document_id", "count": {"$sum": 1}}},
+            ]
+        )
+        return {str(row["_id"]): row["count"] for row in rows if row["_id"]}
+
     def is_reachable(self) -> bool:
         """Verify MongoDB connection health.
 

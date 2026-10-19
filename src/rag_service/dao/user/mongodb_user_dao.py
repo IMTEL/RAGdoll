@@ -134,6 +134,19 @@ class MongoDBUserDao(UserDao):
         ).limit(limit)
         return [self._user_from_mongo(user_doc) for user_doc in user_docs]
 
+    def list_users(
+        self, search: str | None, skip: int, limit: int
+    ) -> tuple[list[User], int]:
+        query: dict = {}
+        if search and search.strip():
+            pattern = re.compile(re.escape(search.strip()), re.IGNORECASE)
+            query = {"$or": [{"name": pattern}, {"email": pattern}]}
+        total = self.collection.count_documents(query)
+        user_docs = (
+            self.collection.find(query).sort("_id", ASCENDING).skip(skip).limit(limit)
+        )
+        return [self._user_from_mongo(user_doc) for user_doc in user_docs], total
+
     def get_users_with_agent(self, agent_id: str) -> list[User]:
         user_docs = self.collection.find(
             {

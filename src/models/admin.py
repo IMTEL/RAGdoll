@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from src.models.accesskey import AccessKeyPublic
+
 
 AuditAction = Literal[
     "agent.disable",
@@ -38,4 +40,84 @@ class AuditEntry(BaseModel):
 
 class AuditPage(BaseModel):
     items: list[AuditEntry]
+    total: int
+
+
+# Read views. Every model is an allowlist: prompts, role and function text,
+# document text, progress entries and secrets are never fields here.
+
+
+class AdminUserRef(BaseModel):
+    id: str
+    name: str | None = None
+    email: str | None = None
+
+
+class AdminAgentRef(BaseModel):
+    id: str
+    name: str | None = None
+    disabled: bool = False
+
+
+class AdminDocument(BaseModel):
+    id: str
+    name: str
+    kind: str
+    size_bytes: int
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    chunk_count: int = 0
+
+
+class AdminAgentSummary(BaseModel):
+    id: str
+    name: str
+    description: str
+    owner: AdminUserRef | None = None
+    collaborator_count: int = 0
+    disabled: bool = False
+    llm_provider: str
+    llm_model: str
+    document_count: int = 0
+    last_updated: str | None = None
+
+
+class AdminAgentDetail(AdminAgentSummary):
+    collaborators: list[AdminUserRef] = Field(default_factory=list)
+    role_names: list[str] = Field(default_factory=list)
+    embedding_model: str
+    knowledge_scope: str
+    on_retrieval_error: str
+    has_llm_api_key: bool = False
+    has_embedding_api_key: bool = False
+    llm_api_key_invalid: bool = False
+    embedding_api_key_invalid: bool = False
+    uses_stored_llm_key: bool = False
+    uses_stored_embedding_key: bool = False
+    documents: list[AdminDocument] = Field(default_factory=list)
+    access_keys: list[AccessKeyPublic] = Field(default_factory=list)
+
+
+class AdminUserSummary(BaseModel):
+    id: str
+    name: str | None = None
+    email: str | None = None
+    auth_provider: str
+    disabled: bool = False
+    owned_agent_count: int = 0
+    collaborating_agent_count: int = 0
+
+
+class AdminUserDetail(AdminUserSummary):
+    owned_agents: list[AdminAgentRef] = Field(default_factory=list)
+    collaborating_agents: list[AdminAgentRef] = Field(default_factory=list)
+
+
+class AdminAgentPage(BaseModel):
+    items: list[AdminAgentSummary]
+    total: int
+
+
+class AdminUserPage(BaseModel):
+    items: list[AdminUserSummary]
     total: int

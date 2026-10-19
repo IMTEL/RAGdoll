@@ -174,6 +174,14 @@ class MockContextDAO(ContextDAO):
         self.data.append(document)
         return context
 
+    def count_chunks_by_document(self, agent_id: str) -> dict[str, int]:
+        """Number of stored chunks per document id for an agent."""
+        counts: dict[str, int] = {}
+        for doc in self.data:
+            if doc.get("agent_id") == agent_id and doc.get("document_id"):
+                counts[doc["document_id"]] = counts.get(doc["document_id"], 0) + 1
+        return counts
+
     def is_reachable(self) -> bool:
         """Check if DAO is reachable.
 
