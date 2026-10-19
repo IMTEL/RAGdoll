@@ -39,20 +39,24 @@ def transfer_owner(
     new_owner = _user(user_id)
     if agent_id in new_owner.owned_agents:
         raise HTTPException(status_code=400, detail="User already owns this agent")
-    previous = None
-    for user in user_dao.get_users_with_agent(agent_id):
-        if agent_id not in user.owned_agents:
-            continue
-        previous = previous or user
-        user.owned_agents = [a for a in user.owned_agents if a != agent_id]
-        if keep_previous_owner and agent_id not in user.collaborating_agents:
-            user.collaborating_agents.append(agent_id)
-        user_dao.set_user(user)
+    previous_owners = [
+        user
+        for user in user_dao.get_users_with_agent(agent_id)
+        if agent_id in user.owned_agents and user.id != new_owner.id
+    ]
+    # Save the new owner first: if a later write fails, the agent has two
+    # owners rather than none.
     new_owner.collaborating_agents = [
         a for a in new_owner.collaborating_agents if a != agent_id
     ]
     new_owner.owned_agents.append(agent_id)
     user_dao.set_user(new_owner)
+    for user in previous_owners:
+        user.owned_agents = [a for a in user.owned_agents if a != agent_id]
+        if keep_previous_owner and agent_id not in user.collaborating_agents:
+            user.collaborating_agents.append(agent_id)
+        user_dao.set_user(user)
+    previous = previous_owners[0] if previous_owners else None
     return agent, previous, new_owner
 
 

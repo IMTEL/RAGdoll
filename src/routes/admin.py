@@ -1,4 +1,8 @@
-"""Admin routes. Every route requires the ``ragdoll-admin`` realm role."""
+"""Admin routes.
+
+Every route requires the ``ragdoll-admin`` realm role except ``GET /admin/me``,
+which any logged-in user may call to learn whether they are an admin.
+"""
 
 from typing import Annotated, Literal
 

@@ -65,6 +65,9 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
       SMTP_SSL: ${SMTP_SSL:-false}
+      # Secret of the ragdoll-admin-api client, filled into the realm on import.
+      # The backend reads the same variable from .env.
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_ADMIN_CLIENT_SECRET in RAGdoll/.env (openssl rand -hex 32)}
     ports:
       - "8080:8080"
     volumes:

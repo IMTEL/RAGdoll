@@ -76,6 +76,9 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
       SMTP_SSL: ${SMTP_SSL:-false}
+      # Secret of the ragdoll-admin-api client, filled into the realm on import.
+      # The backend reads the same variable, so the two cannot drift.
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?Set KEYCLOAK_ADMIN_CLIENT_SECRET in RAGdoll/.env (openssl rand -hex 32)}
     volumes:
       - keycloak_data:/opt/keycloak/data
     expose:
@@ -130,6 +133,7 @@ services:
       - KEYCLOAK_ISSUER=${KEYCLOAK_ISSUER:-${PUBLIC_BASE_URL:-https://iplvr.it.ntnu.no}/realms/${KEYCLOAK_REALM:-ragdoll}}
       - KEYCLOAK_JWKS_URL=${KEYCLOAK_JWKS_URL:-${PUBLIC_BASE_URL:-https://iplvr.it.ntnu.no}/realms/${KEYCLOAK_REALM:-ragdoll}/protocol/openid-connect/certs}
       # Admin API service account (disabling users). Empty: answers 503.
+      # Same variable as the keycloak service, which requires it.
       - KEYCLOAK_ADMIN_CLIENT_ID=${KEYCLOAK_ADMIN_CLIENT_ID:-}
       - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
       - KEYCLOAK_ADMIN_BASE_URL=${KEYCLOAK_ADMIN_BASE_URL:-http://keycloak:8080}

@@ -1,18 +1,21 @@
 """GET /admin/agents, /admin/agents/{id}, /admin/users, /admin/users/{id}."""
 
+from dataclasses import dataclass
+
 import pytest
 
+from src.auth.auth_provider.keycloak_auth_provider import KeycloakAuthProvider
 from src.constants import ADMIN_ROLE
 from src.models.agent import AgentFunction, Role
 from src.models.rag import Document
 from src.models.users.api_key import UserAPIKey
+from src.models.users.user import User
 from src.rag_service.context import Context
 from src.routes import admin as admin_routes
 from src.services import admin_views
 from tests.endpoints.conftest import sample_agent
 from tests.mocks.mock_context_dao import MockContextDAO
 from tests.mocks.mock_document_dao import MockDocumentDAO
-from tests.mocks.mock_progress_dao import MockProgressDAO
 
 
 def _h(token):
@@ -250,7 +253,17 @@ def test_list_clamps_paging(env):
 # --- anti-leak -------------------------------------------------------------
 
 
-def test_admin_responses_never_leak_content_or_secrets(env, monkeypatch):
+@dataclass
+class LeakyWorld:
+    admin: User
+    token: str
+    owner: User
+    agent_id: str
+    sentinels: list[str]
+
+
+def _plant_sentinels(env, progress_store) -> LeakyWorld:
+    """An agent, users, documents, progress and keys full of sentinel values."""
     admin, token = _admin(env)
     owner, _ = env.add_user("owner-sub", [], name="Olga", email="olga@x.io")
     owner.add_api_key(
@@ -283,9 +296,8 @@ def test_admin_responses_never_leak_content_or_secrets(env, monkeypatch):
 
     _add_document(env, agent.id, "visible-doc.pdf", chunks=2, text="SENTINEL-CHUNK")
 
-    progress_dao = MockProgressDAO()
-    monkeypatch.setattr(progress_dao, "progress", [])
-    progress_dao.add_progress(
+    # The progress DAO the app's routes and agent deletion actually use.
+    progress_store.add_progress(
         {
             "agent_id": agent.id,
             "session_id": "s",
@@ -293,22 +305,24 @@ def test_admin_responses_never_leak_content_or_secrets(env, monkeypatch):
             "description": "SENTINEL-PROGRESS-DESC",
         }
     )
+    planted = progress_store.list_progress_for_agents({agent.id})
+    assert [e["task_name"] for e in planted] == ["SENTINEL-PROGRESS-TASK"]
 
-    created = env.access_service.generate_accesskey(
-        "visible-key", None, agent.id, view_once=False
-    )
-    stored_key = env.agent_dao.get_agent_by_id(agent.id).access_key[0]
-    assert stored_key.key_hash and stored_key.key_encrypted
-
-    admin_routes.record_audit(
-        admin, "agent.disable", "agent", agent.id, agent.name, "Disabled agent"
-    )
+    created = [
+        env.access_service.generate_accesskey(
+            f"visible-key-{i}", None, agent.id, view_once=False
+        )
+        for i in range(2)
+    ]
+    stored_keys = env.agent_dao.get_agent_by_id(agent.id).access_key
+    assert len(stored_keys) == 2
+    assert all(k.key_hash and k.key_encrypted for k in stored_keys)
 
     sentinels = [
         "SENTINEL",
-        created.key,
-        stored_key.key_hash,
-        stored_key.key_encrypted,
+        *(c.key for c in created),
+        *(k.key_hash for k in stored_keys),
+        *(k.key_encrypted for k in stored_keys),
         '"key_hash"',
         '"key_encrypted"',
         "key_hash",
@@ -323,11 +337,28 @@ def test_admin_responses_never_leak_content_or_secrets(env, monkeypatch):
         "call_instructions",
         "example_output",
     ]
+    return LeakyWorld(admin, token, owner, str(agent.id), sentinels)
+
+
+def _assert_clean(response, sentinels, label):
+    for sentinel in sentinels:
+        assert sentinel not in response.text, (label, sentinel)
+
+
+def test_admin_responses_never_leak_content_or_secrets(env, progress_store):
+    world = _plant_sentinels(env, progress_store)
+    admin, token, owner = world.admin, world.token, world.owner
+    agent_id = world.agent_id
+
+    admin_routes.record_audit(
+        admin, "agent.disable", "agent", agent_id, "Leaky Agent", "Disabled agent"
+    )
+
     paths = [
         "/admin/me",
         "/admin/audit",
         "/admin/agents",
-        f"/admin/agents/{agent.id}",
+        f"/admin/agents/{agent_id}",
         "/admin/users",
         f"/admin/users/{owner.id}",
         f"/admin/users/{admin.id}",
@@ -337,11 +368,10 @@ def test_admin_responses_never_leak_content_or_secrets(env, monkeypatch):
         r = env.client.get(path, headers=_h(token))
         assert r.status_code == 200, path
         bodies[path] = r.text
-        for sentinel in sentinels:
-            assert sentinel not in r.text, (path, sentinel)
+        _assert_clean(r, world.sentinels, path)
 
     # Not vacuous: the non-secret data is there.
-    detail = bodies[f"/admin/agents/{agent.id}"]
+    detail = bodies[f"/admin/agents/{agent_id}"]
     for expected in ("Leaky Agent", "visible-role", "visible-doc.pdf", "visible-key"):
         assert expected in detail
     assert '"chunk_count":2' in detail
@@ -350,3 +380,97 @@ def test_admin_responses_never_leak_content_or_secrets(env, monkeypatch):
     assert "Leaky Agent" in bodies[f"/admin/users/{owner.id}"]
     assert "olga@x.io" in bodies["/admin/users"]
     assert "ada@x.io" in bodies["/admin/me"]
+
+
+class _FakeKeycloakAdmin:
+    def __init__(self, role_members: list[str]):
+        self.role_members = role_members
+        self.calls: list[tuple[str, bool]] = []
+
+    def set_user_enabled(self, keycloak_user_id: str, enabled: bool) -> None:
+        self.calls.append((keycloak_user_id, enabled))
+
+    def list_role_members(self, role: str) -> list[str]:
+        return list(self.role_members)
+
+
+def test_admin_mutations_never_leak_content_or_secrets(
+    env, progress_store, monkeypatch
+):
+    world = _plant_sentinels(env, progress_store)
+    token, owner = world.token, world.owner
+    aid = world.agent_id
+    sentinels = world.sentinels
+
+    other, _ = env.add_user("other-sub", [], name="Otto", email="otto@x.io")
+    helper, _ = env.add_user("helper-sub", [], name="Hana", email="hana@x.io")
+    kc_user = User(
+        auth_provider=KeycloakAuthProvider.get_provider(),
+        provider_user_id="kc-sub",
+        name="Kim",
+        email="kim@x.io",
+    )
+    kc_user.add_api_key(
+        UserAPIKey(
+            label="kc",
+            provider="openai",
+            usage="llm",
+            key_encrypted="SENTINEL-KC-KEY-ENCRYPTED",
+            redacted_key="SENTINEL-KC-KEY-REDACTED",
+        )
+    )
+    kc_user = env.user_dao.set_user(kc_user)
+    keycloak = _FakeKeycloakAdmin(role_members=["kc-sub"])
+    monkeypatch.setattr(admin_routes, "get_keycloak_admin_client", lambda: keycloak)
+
+    key_id = env.agent_dao.get_agent_by_id(aid).access_key[0].id
+    calls = [
+        ("POST", f"/admin/agents/{aid}/disable", None),
+        ("POST", f"/admin/agents/{aid}/enable", None),
+        ("POST", f"/admin/agents/{aid}/collaborators", {"user_id": str(helper.id)}),
+        ("DELETE", f"/admin/agents/{aid}/collaborators/{helper.id}", None),
+        (
+            "POST",
+            f"/admin/agents/{aid}/owner",
+            {"user_id": str(other.id), "keep_previous_owner_as_collaborator": True},
+        ),
+        ("DELETE", f"/admin/agents/{aid}/access-keys/{key_id}", None),
+        ("DELETE", f"/admin/agents/{aid}/access-keys", None),
+        ("POST", f"/admin/users/{owner.id}/disable", None),
+        ("POST", f"/admin/users/{owner.id}/enable", None),
+        ("POST", f"/admin/users/{kc_user.id}/disable", None),
+        ("POST", f"/admin/users/{kc_user.id}/enable", None),
+        ("GET", "/admin/admins", None),
+    ]
+    bodies = {}
+    for method, path, body in calls:
+        r = env.client.request(method, path, json=body, headers=_h(token))
+        label = f"{method} {path}"
+        assert r.status_code == 200, (label, r.text)
+        bodies[label] = r.text
+        _assert_clean(r, sentinels, label)
+
+    # Not vacuous: the actions happened and their answers carry real data.
+    assert keycloak.calls == [("kc-sub", False), ("kc-sub", True)]
+    assert env.agent_dao.get_agent_by_id(aid).access_key == []
+    assert aid in env.user_dao.get_user_by_id(other.id).owned_agents
+    assert "Leaky Agent" in bodies[f"POST /admin/agents/{aid}/disable"]
+    assert "olga@x.io" in bodies[f"POST /admin/users/{owner.id}/disable"]
+    assert "kim@x.io" in bodies["GET /admin/admins"]
+
+    # The audit log now holds summaries written by those real actions.
+    r = env.client.get("/admin/audit?limit=100", headers=_h(token))
+    assert r.status_code == 200
+    _assert_clean(r, sentinels, "GET /admin/audit after actions")
+    actions = {item["action"] for item in r.json()["items"]}
+    assert {
+        "agent.disable",
+        "agent.enable",
+        "agent.add_collaborator",
+        "agent.remove_collaborator",
+        "agent.transfer_owner",
+        "agent.revoke_access_key",
+        "agent.revoke_all_access_keys",
+        "user.disable",
+        "user.enable",
+    } <= actions

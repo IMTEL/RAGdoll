@@ -27,12 +27,20 @@ Admins need the `ragdoll-admin` realm role. On an existing server, create it onc
 
 ### Admin API client (disabling users)
 
-Admins disable and enable users through the Keycloak admin API, using a service-account client that can only view and manage users. New installs get the client `ragdoll-admin-api` from `keycloak/realm-ragdoll.json` with the placeholder secret `ragdoll-admin-api-secret`; regenerate it (Clients → `ragdoll-admin-api` → Credentials → Regenerate) before using it. On an existing server, create it once:
+Admins disable and enable users through the Keycloak admin API, using a service-account client that can only view and manage users.
+
+**Treat its secret like the Keycloak admin password.** `manage-users` lets the holder assign realm roles, including `ragdoll-admin`, so whoever has the `ragdoll-admin-api` client secret can make any account a RAGdoll admin. Keycloak's `/realms/` and `/admin/` paths are reachable through the public proxy, so a leaked secret is usable from outside the server.
+
+`KEYCLOAK_ADMIN_CLIENT_SECRET` in the server's `.env` is required by `docker compose`; there is no default. Generate it with `openssl rand -hex 32`. The keycloak service and the backend both read this one variable.
+
+**New installs:** Keycloak imports the client `ragdoll-admin-api` from `keycloak/realm-ragdoll.json` and fills in its secret from `KEYCLOAK_ADMIN_CLIENT_SECRET` at import time. Set the variable before the first `docker compose up`. Changing the variable later does not change the secret in Keycloak, because the realm is imported only once; rotate it as below.
+
+**Existing server, client not created yet:** create it once:
 
 1. Keycloak admin console → realm `ragdoll` → Clients → Create client. Client ID `ragdoll-admin-api`, type OpenID Connect.
 2. Turn on Client authentication and Service accounts roles. Turn off Standard flow and Direct access grants.
 3. Service accounts roles tab → Assign role → filter by clients → assign `realm-management` `view-users` and `manage-users`. Nothing else.
-4. Credentials tab → copy the client secret.
+4. Credentials tab → set the secret as described under "Set or rotate the secret".
 5. In the server's `.env`, set:
    ```
    KEYCLOAK_ADMIN_CLIENT_ID=ragdoll-admin-api
@@ -41,7 +49,17 @@ Admins disable and enable users through the Keycloak admin API, using a service-
    Optional: `KEYCLOAK_ADMIN_BASE_URL` (default `KEYCLOAK_BASE_URL`, `http://keycloak:8080` in compose) and `KEYCLOAK_ADMIN_TIMEOUT_SECONDS` (default 10).
 6. Restart the backend.
 
-Without these variables, disabling or enabling a Keycloak user and the admins list return 503 "User disabling is not configured on this server". Users of other providers can still be disabled; that only sets RAGdoll's own flag.
+**Set or rotate the secret on an existing realm** (also do this if the realm was imported from an older `realm-ragdoll.json` that shipped the fixed secret `ragdoll-admin-api-secret`):
+
+1. Keycloak admin console → realm `ragdoll` → Clients → `ragdoll-admin-api` → Credentials → Regenerate, and copy the new secret.
+2. Put it in `.env` as `KEYCLOAK_ADMIN_CLIENT_SECRET`.
+3. `docker compose up -d` so the backend picks it up. The old secret stops working as soon as it is regenerated in Keycloak.
+
+The older `ragdoll-config` client also ships a fixed secret in `realm-ragdoll.json` (`ragdoll-config-secret`). It has no admin permissions, but rotate it the same way (Clients → `ragdoll-config` → Credentials → Regenerate, then update `KEYCLOAK_CLIENT_SECRET` in `.env` and restart the backend and RAGdollConfig).
+
+Without `KEYCLOAK_ADMIN_CLIENT_ID` and `KEYCLOAK_ADMIN_CLIENT_SECRET` (for example when running the backend outside compose), disabling or enabling a Keycloak user and the admins list return 503 "User disabling is not configured on this server". Users of other providers can still be disabled; that only sets RAGdoll's own flag.
+
+The admins list (`GET /admin/admins`, the "Admins" view in RAGdollConfig) shows only users who hold `ragdoll-admin` directly. Users who get the role through a group or a composite role still have admin access but are not listed.
 
 ## Back up before every deploy
 
