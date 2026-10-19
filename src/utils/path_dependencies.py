@@ -2,7 +2,7 @@ import logging
 import re
 from typing import Annotated, Literal
 
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.access_service.base import KeyCheck
@@ -22,47 +22,41 @@ _not_authenticated = HTTPException(
     detail="Not authenticated",
     headers={"WWW-Authenticate": "Bearer"},
 )
-_security = HTTPBearer()
+# auto_error=False: a missing or non-Bearer header gives None instead of a
+# 401, so routes that also accept a body access key can use it. get_auth
+# raises the 401 itself.
+_security = HTTPBearer(auto_error=False)
 # Three non-empty base64url segments separated by dots: header.payload.signature
 _JWT_SHAPE = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 
 
 def get_auth(
-    auth_header: Annotated[HTTPAuthorizationCredentials, Depends(_security)],
+    auth_header: Annotated[HTTPAuthorizationCredentials | None, Depends(_security)],
 ) -> str:
     """Gets the authentication headers. Returns either JWT token if it is one or a access token. Both are string.
 
     Args:
-        request (Request): The http request
+        auth_header (HTTPAuthorizationCredentials | None): the parsed ``Authorization: Bearer`` header
     Raises:
-        HTTPException: 403 if the authorization is not there
-        HTTPException: 400 if the authorization is invalid with the "Bearer " prefix
+        HTTPException: 401 if there is no ``Authorization: Bearer`` header
     Returns:
         str : the string that is after the bearer prefix
     """
-    if not auth_header.credentials:
-        # If no header and auth is required, AuthJWT will handle the error
-        raise _not_authorized
+    if auth_header is None:
+        raise _not_authenticated
     return auth_header.credentials
 
 
-def get_bearer_token(request: Request) -> str:
-    """Extracts the bearer credentials from a request's Authorization header.
+def get_optional_bearer(
+    auth_header: Annotated[HTTPAuthorizationCredentials | None, Depends(_security)],
+) -> str | None:
+    """The bearer credentials, or None if there is no ``Authorization: Bearer``."""
+    return None if auth_header is None else auth_header.credentials
 
-    For call sites that cannot declare ``get_auth`` as a dependency.
 
-    Args:
-        request (Request): The http request
-
-    Raises:
-        HTTPException: 401 if the header is missing, not a Bearer scheme, or empty
-
-    Returns:
-        str: the string that is after the bearer prefix
-    """
-    scheme, _, credentials = request.headers.get("Authorization", "").partition(" ")
-    credentials = credentials.strip()
-    if scheme.lower() != "bearer" or not credentials:
+def require_credentials(credentials: str | None) -> str:
+    """Returns ``credentials``, or raises 401 if there are none."""
+    if credentials is None:
         raise _not_authenticated
     return credentials
 
@@ -307,29 +301,7 @@ def has_agent_call_access(
     return agent_with_id(agent_id)
 
 
-def require_user_or_access_key(
-    request: Request,
-    x_agent_id: Annotated[str | None, Header()] = None,
-) -> User | Agent:
-    """Requires a user token, or an access key for the agent in ``X-Agent-Id``.
-
-    The credentials come from the ``Authorization: Bearer`` header. A JWT-shaped
-    token must be a valid user token. Anything else is treated as an access key
-    and checked against the agent named in the ``X-Agent-Id`` header.
-
-    Args:
-        request (Request): The http request
-        x_agent_id (str | None): the agent id from the ``X-Agent-Id`` header
-
-    Raises:
-        HTTPException: 401 if the credentials are missing, the user token is
-            invalid, or an access key is sent without an ``X-Agent-Id`` header
-        HTTPException: 403 if the access key is not valid for the agent
-
-    Returns:
-        User | Agent: the authenticated user, or the agent the key unlocks
-    """
-    authorize = get_optional_user(get_bearer_token(request))
+def _user_or_key_agent(authorize: User | str, x_agent_id: str | None) -> User | Agent:
     if isinstance(authorize, User):
         return authorize
     if not x_agent_id:
@@ -341,8 +313,33 @@ def require_user_or_access_key(
     return has_agent_call_access(x_agent_id, authorize)
 
 
+def require_user_or_access_key(
+    authorize: Annotated[User | str, Depends(get_optional_user)],
+    x_agent_id: Annotated[str | None, Header()] = None,
+) -> User | Agent:
+    """Requires a user token, or an access key for the agent in ``X-Agent-Id``.
+
+    The credentials come from the ``Authorization: Bearer`` header. A JWT-shaped
+    token must be a valid user token. Anything else is treated as an access key
+    and checked against the agent named in the ``X-Agent-Id`` header.
+
+    Args:
+        authorize (User | str): the user, or the bearer string as an access key
+        x_agent_id (str | None): the agent id from the ``X-Agent-Id`` header
+
+    Raises:
+        HTTPException: 401 if the credentials are missing, the user token is
+            invalid, or an access key is sent without an ``X-Agent-Id`` header
+        HTTPException: 403 if the access key is not valid for the agent
+
+    Returns:
+        User | Agent: the authenticated user, or the agent the key unlocks
+    """
+    return _user_or_key_agent(authorize, x_agent_id)
+
+
 def require_speech_access(
-    request: Request,
+    credentials: Annotated[str | None, Depends(get_optional_bearer)],
     x_agent_id: Annotated[str | None, Header()] = None,
 ) -> User | Agent | None:
     """``require_user_or_access_key`` unless PUBLIC_SPEECH_ENDPOINTS is set.
@@ -355,4 +352,7 @@ def require_speech_access(
     """
     if Config().PUBLIC_SPEECH_ENDPOINTS:
         return None
-    return require_user_or_access_key(request, x_agent_id)
+    # Not Depends(require_user_or_access_key): that would 401 before the
+    # PUBLIC_SPEECH_ENDPOINTS check.
+    authorize = get_optional_user(require_credentials(credentials))
+    return _user_or_key_agent(authorize, x_agent_id)

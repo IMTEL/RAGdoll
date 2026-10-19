@@ -99,6 +99,22 @@ class TestAskWithAccessKey:
         )
         assert response.status_code == 401
 
+    def test_empty_bearer_is_unauthorized(self, auth_env, agent_id):
+        response = auth_env.client.post(
+            ASK, json=_ask_body(agent_id), headers={"Authorization": "Bearer "}
+        )
+        assert response.status_code == 401
+
+    def test_body_key_is_used_despite_non_bearer_header(
+        self, auth_env, agent_id, valid_key
+    ):
+        response = auth_env.client.post(
+            ASK,
+            json=_ask_body(agent_id, valid_key),
+            headers={"Authorization": "Basic abc"},
+        )
+        assert response.status_code == 200
+
 
 class TestAskWithUserToken:
     def test_owner_is_accepted(self, auth_env, agent_id):

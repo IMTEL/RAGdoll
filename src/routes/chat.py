@@ -7,7 +7,7 @@ This module handles the main chat functionality including:
 """
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import (
     APIRouter,
@@ -15,7 +15,6 @@ from fastapi import (
     File,
     Form,
     HTTPException,
-    Request,
     UploadFile,
 )
 from fastapi.responses import JSONResponse
@@ -38,10 +37,11 @@ from src.routes.progress import get_recent_progress_for_session
 from src.transcribe import transcribe_audio
 from src.tts import get_tts_service, synthesize_sentences
 from src.utils.path_dependencies import (
-    get_bearer_token,
+    get_optional_bearer,
     get_optional_user,
     has_agent_call_access,
     require_agent_enabled,
+    require_credentials,
     require_speech_access,
 )
 from src.whisper_model import warmup_whisper_model
@@ -56,6 +56,8 @@ if TYPE_CHECKING:
 # handlers in its threadpool. An ``async def`` handler would run that work on
 # the event loop and stall every other request until it finished.
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+# The bearer is optional here: /ask* also accept an access_key in the command.
+OptionalBearer = Annotated[str | None, Depends(get_optional_bearer)]
 config = Config()
 logger = logging.getLogger(__name__)
 
@@ -130,7 +132,7 @@ def _build_response_with_speech(response: dict, language: str | None = None) -> 
         400: {"description": "If the encoding is something else then utf-8"},
     },
 )
-def ask(command: Command, request: Request):
+def ask(command: Command, bearer: OptionalBearer):
     # TODO: We need a unviersal return object for LLMs. I have no idea about the current properties, which is why I am setting this dict until further notice
     """Process a user question using the specified agent and roles.
 
@@ -162,12 +164,12 @@ def ask(command: Command, request: Request):
                  and the agent's on_retrieval_error is "fail"
             500: Other processing errors
     """
-    agent = _authorize_command(command, request)
+    agent = _authorize_command(command, bearer)
     # Clients (chat, XR) read the answer at body["response"]["response"].
     return {"response": _answer(command, agent)}
 
 
-def _authorize_command(command: Command, request: Request) -> "Agent":
+def _authorize_command(command: Command, bearer: str | None) -> "Agent":
     """Returns the command's agent if the caller may call it.
 
     Every ask route goes through here, so a disabled agent answers no one.
@@ -179,7 +181,9 @@ def _authorize_command(command: Command, request: Request) -> "Agent":
     # Until further notice we accept both the authorization header and the command access_key
     # Someone else can remove it down the line
     credentials = (
-        get_bearer_token(request) if command.access_key is None else command.access_key
+        require_credentials(bearer)
+        if command.access_key is None
+        else command.access_key
     )
     agent = has_agent_call_access(command.agent_id, get_optional_user(credentials))
     return require_agent_enabled(agent)
@@ -298,9 +302,9 @@ def text_to_speech(request: TTSRequest):
 
 
 @router.post("/askWithSpeech")
-def ask_with_speech(request: AskWithSpeechRequest, request_object: Request):
+def ask_with_speech(request: AskWithSpeechRequest, bearer: OptionalBearer):
     """Process a text chat request and return both text and local speech audio."""
-    response = ask(request.command, request_object)["response"]
+    response = ask(request.command, bearer)["response"]
     try:
         return JSONResponse(
             content=_build_response_with_speech(response, request.tts_language),
@@ -319,7 +323,7 @@ def ask_with_speech(request: AskWithSpeechRequest, request_object: Request):
 
 @router.post("/askTranscribe")
 def ask_transcribe(
-    request_object: Request,
+    bearer: OptionalBearer,
     audio: UploadFile = File(...),  # noqa: B008
     data: str = Form(...),
     stt_language: str = Form(None),
@@ -343,7 +347,7 @@ def ask_transcribe(
     command = command_from_json_transcribe_version(data)
     if command is None:
         raise HTTPException(status_code=400, detail="Invalid command format")
-    agent = _authorize_command(command, request_object)
+    agent = _authorize_command(command, bearer)
 
     transcription_result = transcribe_audio(audio, stt_language)
     if not transcription_result["success"]:
@@ -368,14 +372,14 @@ def ask_transcribe(
 
 @router.post("/askTranscribeWithSpeech")
 def ask_transcribe_with_speech(
-    request_object: Request,
+    bearer: OptionalBearer,
     audio: UploadFile = File(...),  # noqa: B008
     data: str = Form(...),
     tts_language: str = Form(None),
     stt_language: str = Form(None),
 ):
     """Transcribe audio, ask the agent, and return text plus local speech audio."""
-    response = ask_transcribe(request_object, audio, data, stt_language)
+    response = ask_transcribe(bearer, audio, data, stt_language)
     try:
         answer = response["response"]
         answer_text = answer.get("response", "") if isinstance(answer, dict) else ""
