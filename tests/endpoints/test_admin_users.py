@@ -368,6 +368,7 @@ def test_realm_defines_admin_api_client_and_service_account():
     assert account["enabled"] is True
     assert sorted(account["clientRoles"]["realm-management"]) == [
         "manage-users",
+        "view-realm",
         "view-users",
     ]
 

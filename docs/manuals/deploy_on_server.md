@@ -39,7 +39,7 @@ Admins disable and enable users through the Keycloak admin API, using a service-
 
 1. Keycloak admin console → realm `ragdoll` → Clients → Create client. Client ID `ragdoll-admin-api`, type OpenID Connect.
 2. Turn on Client authentication and Service accounts roles. Turn off Standard flow and Direct access grants.
-3. Service accounts roles tab → Assign role → filter by clients → assign `realm-management` `view-users` and `manage-users`. Nothing else.
+3. Service accounts roles tab → Assign role → filter by clients → assign `realm-management` `view-users`, `manage-users` and `view-realm`. Nothing else. (`view-realm` is read-only; Keycloak requires it to list who holds `ragdoll-admin`.)
 4. Credentials tab → set the secret as described under "Set or rotate the secret".
 5. In the server's `.env`, set:
    ```

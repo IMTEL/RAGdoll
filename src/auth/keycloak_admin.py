@@ -1,7 +1,8 @@
 """Calls to the Keycloak admin REST API through a service-account client.
 
 The client (``ragdoll-admin-api``) only holds the realm-management roles
-``view-users`` and ``manage-users``. It is used to block or allow a user's
+``view-users``, ``manage-users`` and ``view-realm`` (Keycloak requires
+``view-realm`` to list a role's members). It is used to block or allow a user's
 login and to read the members of the ``ragdoll-admin`` role.
 """
 
@@ -94,7 +95,7 @@ class KeycloakAdminClient:
         if response.status_code in (401, 403):
             raise KeycloakAdminError(
                 f"Keycloak refused the request (HTTP {response.status_code}); "
-                "check the admin client's view-users and manage-users roles"
+                "check the admin client's view-users, manage-users and view-realm roles"
             )
         if response.status_code >= 300:
             raise KeycloakAdminError(f"Keycloak returned HTTP {response.status_code}")
