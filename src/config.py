@@ -140,6 +140,9 @@ class Config:
         self.MONGODB_PROGRESS_COLLECTION = os.getenv(
             "MONGODB_PROGRESS_COLLECTION", "progress"
         )
+        self.MONGODB_FEEDBACK_COLLECTION = os.getenv(
+            "MONGODB_FEEDBACK_COLLECTION", "message_feedback"
+        )
         self.MONGODB_UPLOAD_TASKS_COLLECTION = os.getenv(
             "MONGODB_UPLOAD_TASKS_COLLECTION", "upload_tasks"
         )
@@ -213,6 +216,7 @@ class Config:
             self.MONGODB_CONTEXT_COLLECTION,
             self.MONGODB_AGENT_COLLECTION,
             self.MONGODB_AUDIT_COLLECTION,
+            self.MONGODB_FEEDBACK_COLLECTION,
             # TODO: add document collection
         ]
 
