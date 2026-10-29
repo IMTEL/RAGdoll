@@ -307,3 +307,44 @@ class TestDisabledByAdmin:
 
         assert [a["agent_id"] for a in response.json()] == [agent.id]
         assert ask(env, agent.id, CLIENT_KEY).status_code == 200
+
+
+class TestCandidateObserver:
+    """The observer gives feedback after an interview in The Candidate."""
+
+    def test_client_key_chats_with_unpublished_observer(self, env, monkeypatch):
+        observer = make_agent(env, "Observatør")
+        monkeypatch.setattr(Config(), "CANDIDATE_OBSERVER_AGENT_ID", observer.id)
+
+        response = ask(env, observer.id, CLIENT_KEY)
+
+        assert response.status_code == 200
+        assert response.json()["response"]["response"] == f"answer from {observer.id}"
+
+    def test_no_observer_when_not_configured(self, env, monkeypatch):
+        observer = make_agent(env, "Observatør")
+        monkeypatch.setattr(Config(), "CANDIDATE_OBSERVER_AGENT_ID", "")
+
+        assert ask(env, observer.id, CLIENT_KEY).status_code == 403
+
+    def test_other_unpublished_agents_stay_closed(self, env, monkeypatch):
+        observer = make_agent(env, "Observatør")
+        other = make_agent(env, "Privat")
+        monkeypatch.setattr(Config(), "CANDIDATE_OBSERVER_AGENT_ID", observer.id)
+
+        assert ask(env, other.id, CLIENT_KEY).status_code == 403
+
+    def test_disabled_observer_is_refused(self, env, monkeypatch):
+        observer = make_agent(env, "Observatør")
+        monkeypatch.setattr(Config(), "CANDIDATE_OBSERVER_AGENT_ID", observer.id)
+        env.agent_dao.set_disabled(observer.id, True)
+
+        assert ask(env, observer.id, CLIENT_KEY).status_code == 403
+
+    def test_observer_is_not_listed(self, env, monkeypatch):
+        observer = make_agent(env, "Observatør")
+        monkeypatch.setattr(Config(), "CANDIDATE_OBSERVER_AGENT_ID", observer.id)
+
+        response = env.client.get("/agents/published", headers=bearer(CLIENT_KEY))
+
+        assert response.json() == []
