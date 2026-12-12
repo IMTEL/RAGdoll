@@ -9,13 +9,19 @@ Traffic is allowed from NTNU’s internal network to reach your Docker container
 
 ## Where the data lives
 
-All persistent data is in named Docker volumes (see `docker-compose.yml`):
+MongoDB is not part of this stack. It runs in the shared **iplvr-infra** repo, which every app on
+the server uses: one MongoDB server, one database and one login per app. RAGdoll's data is the
+`ragdoll_prod` database, and RAGdoll logs in as `ragdoll_app`, which can use nothing else. Start
+iplvr-infra before RAGdoll: it creates the `platform` network the backend joins. Moving a server
+where MongoDB still runs in this stack: see "Moving the existing server" in iplvr-infra's README.
+
+All of RAGdoll's own persistent data is in named Docker volumes (see `docker-compose.yml`):
 
 | Volume | Contents |
 |---|---|
 | `ragdoll_keycloak_data` | Keycloak: user accounts, passwords, realm settings |
-| `ragdoll_mongodb_data` | MongoDB: agents, RAGdoll user records, documents, chunks, progress |
 | `ragdoll_faiss_indices` | FAISS vector indexes (can be rebuilt from MongoDB with `scripts/rebuild_faiss_index.py --all`) |
+| MongoDB's volume, owned by iplvr-infra | MongoDB: agents, RAGdoll user records, documents, chunks, progress |
 
 `docker compose down` and `docker compose up -d --build` (what the deploy does) keep these volumes. **Never run `docker compose down -v` or `docker volume prune` on the server**: that deletes them.
 
@@ -63,15 +69,11 @@ The admins list (`GET /admin/admins`, the "Admins" view in RAGdollConfig) shows 
 
 ## Back up before every deploy
 
-Run from the directory containing `docker-compose.yml` on the server:
-
 ```sh
-# 1. MongoDB (consistent online dump)
-docker compose exec mongodb mongodump --archive=/tmp/pre-deploy.archive \
-  -u admin -p "$MONGODB_ROOT_PASSWORD" --authenticationDatabase admin
-docker compose cp mongodb:/tmp/pre-deploy.archive ./backup-$(date +%F)-mongo.archive
+# 1. MongoDB (consistent online dump), from the iplvr-infra directory
+scripts/backup.sh
 
-# 2. Keycloak users and realm (stop it briefly for a clean copy)
+# 2. Keycloak users and realm (stop it briefly for a clean copy), from this directory
 docker compose stop keycloak
 docker run --rm -v ragdoll_keycloak_data:/data -v "$PWD":/backup alpine \
   tar czf /backup/backup-$(date +%F)-keycloak.tgz -C /data .
@@ -83,12 +85,10 @@ Keep the files somewhere other than the server as well.
 ## Restore
 
 ```sh
-# MongoDB: replaces the dumped databases
-docker compose cp ./backup-YYYY-MM-DD-mongo.archive mongodb:/tmp/restore.archive
-docker compose exec mongodb mongorestore --drop --archive=/tmp/restore.archive \
-  -u admin -p "$MONGODB_ROOT_PASSWORD" --authenticationDatabase admin
+# MongoDB: replaces RAGdoll's database only, from the iplvr-infra directory
+scripts/restore.sh backups/YYYY-MM-DD-HHMM-mongo.archive ragdoll_prod
 
-# Keycloak: replaces all Keycloak data
+# Keycloak: replaces all Keycloak data, from this directory
 docker compose stop keycloak
 docker run --rm -v ragdoll_keycloak_data:/data -v "$PWD":/backup alpine \
   sh -c "rm -rf /data/* && tar xzf /backup/backup-YYYY-MM-DD-keycloak.tgz -C /data"

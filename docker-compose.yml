@@ -1,31 +1,10 @@
 name: ragdoll
 
-services:
-  mongodb:
-    image: mongo:7
-    container_name: ragdoll-mongodb
-    restart: unless-stopped
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_ROOT_USERNAME:-admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD:?Set MONGODB_ROOT_PASSWORD in RAGdoll/.env}
-      MONGO_INITDB_DATABASE: ${MONGODB_DATABASE:-ragdoll_prod}
-    volumes:
-      - mongodb_data:/data/db
-      - mongodb_config:/data/configdb
-      - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
-    expose:
-      - "27017"
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "mongosh --quiet --username $$MONGO_INITDB_ROOT_USERNAME --password $$MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin --eval 'db.runCommand({ ping: 1 }).ok' localhost:27017/admin",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
+# MongoDB is not part of this stack: it runs in the shared iplvr-infra repo, which
+# creates the "platform" network and RAGdoll's own database user (ragdoll_app).
+# Start iplvr-infra first.
 
+services:
   keycloak:
     build:
       context: .
@@ -94,7 +73,9 @@ services:
       - RAGDOLL_CONFIG_API_URL=${PUBLIC_BASE_URL:-https://iplvr.it.ntnu.no}
       - RAGDOLL_CHAT_API_URL=${PUBLIC_BASE_URL:-https://iplvr.it.ntnu.no}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:4001,http://localhost:3010}
-      - MONGODB_URI=${MONGODB_URI:?Set MONGODB_URI in RAGdoll/.env. URL-encode special characters in the username/password.}
+      # RAGdoll's own user from iplvr-infra, never the root login:
+      # mongodb://ragdoll_app:<password>@mongodb:27017/ragdoll_prod?authSource=ragdoll_prod
+      - MONGODB_URI=${MONGODB_URI:?Set MONGODB_URI in RAGdoll/.env to the ragdoll_app login from iplvr-infra. URL-encode special characters in the password.}
       - MONGODB_DATABASE=${MONGODB_DATABASE:-ragdoll_prod}
       - MONGODB_CONTEXT_COLLECTION=${MONGODB_CONTEXT_COLLECTION:-context}
       - MONGODB_AGENT_COLLECTION=${MONGODB_AGENT_COLLECTION:-agents}
@@ -151,9 +132,11 @@ services:
       - TRANSLATION_TIMEOUT_SECONDS=${TRANSLATION_TIMEOUT_SECONDS:-30}
       - TRANSLATION_CACHE_TTL_SECONDS=${TRANSLATION_CACHE_TTL_SECONDS:-3600}
       - TRANSLATION_CACHE_MAX_ENTRIES=${TRANSLATION_CACHE_MAX_ENTRIES:-2000}
+    # default: Keycloak and LibreTranslate. platform: MongoDB, from iplvr-infra.
+    networks:
+      - default
+      - platform
     depends_on:
-      mongodb:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
       libretranslate:
@@ -195,13 +178,17 @@ services:
         max-size: "10m"
         max-file: "3"
 
+networks:
+  # Created by iplvr-infra.
+  platform:
+    external: true
+
+# MongoDB's data volume now belongs to iplvr-infra (MONGO_DATA_VOLUME there).
 volumes:
-  mongodb_data:
+  # Name used before 19e041e and in docs/manuals/deploy_on_server.md's backup commands.
+  keycloak_data:
     driver: local
-    name: ragdoll_db
-  mongodb_config:
-    driver: local
-    name: ragdoll_db_config
+    name: ragdoll_keycloak_data
   faiss_indices:
     driver: local
     name: ragdoll_indices
