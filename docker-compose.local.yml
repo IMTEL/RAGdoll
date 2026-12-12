@@ -1,49 +1,25 @@
 # =============================================================================
 # Docker Compose Configuration for Local RAGdoll Development
 # =============================================================================
-# Purpose: Complete local development environment with MongoDB
+# Purpose: Complete local development environment
 # Usage: docker compose -f docker-compose.local.yml up --build
 #
+# MongoDB runs in the shared iplvr-infra repo, as on the server. Start it first
+# (see "Local development" in its README); RAGdoll logs in as ragdoll_app on
+# ragdoll_dev with RAGDOLL_DB_PASSWORD, set in RAGdoll/.env to the value in iplvr-infra/.env.
+#
 # Services:
-#   - mongodb: Local MongoDB database
 #   - keycloak: Local identity provider
 #   - backend: FastAPI application
 #
 # Features:
 #   - Hot-reload for development
-#   - Persistent MongoDB data
 #   - Health checks
-#   - All data stored locally
 # =============================================================================
 
 name: ragdoll
 
 services:
-  # MongoDB Database
-  mongodb:
-    image: mongo:7
-    container_name: ragdoll-mongodb
-    restart: unless-stopped
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: changeme
-      MONGO_INITDB_DATABASE: ragdoll_dev
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongodb_data:/data/db
-      - mongodb_config:/data/configdb
-      # Mount initialization script
-      - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
-    networks:
-      - ragdoll-network
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
   # Keycloak Identity Provider
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
@@ -114,8 +90,8 @@ services:
     env_file:
       - .env
     environment:
-      # Override MongoDB URI to use local container
-      - MONGODB_URI=mongodb://admin:changeme@mongodb:27017/ragdoll_dev?authSource=admin
+      # RAGdoll's own login on the shared MongoDB (iplvr-infra), never root
+      - MONGODB_URI=mongodb://ragdoll_app:${RAGDOLL_DB_PASSWORD:?Set RAGDOLL_DB_PASSWORD in RAGdoll/.env to the value in iplvr-infra/.env}@mongodb:27017/ragdoll_dev?authSource=ragdoll_dev
       - MONGODB_DATABASE=ragdoll_dev
       - KEYCLOAK_BASE_URL=http://keycloak:8080
       - KEYCLOAK_REALM=ragdoll
@@ -147,9 +123,8 @@ services:
       - TRANSLATION_CACHE_MAX_ENTRIES=${TRANSLATION_CACHE_MAX_ENTRIES:-2000}
     networks:
       - ragdoll-network
+      - platform
     depends_on:
-      mongodb:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
       libretranslate:
@@ -189,14 +164,8 @@ services:
     networks:
       - ragdoll-network
 
-# Persistent volumes for MongoDB data and FAISS indices
+# Persistent volumes. MongoDB's data belongs to iplvr-infra.
 volumes:
-  mongodb_data:
-    driver: local
-    name: ragdoll_mongodb_data
-  mongodb_config:
-    driver: local
-    name: ragdoll_mongodb_config
   keycloak_data:
     driver: local
     name: ragdoll_keycloak_data
@@ -215,3 +184,6 @@ networks:
   ragdoll-network:
     driver: bridge
     name: ragdoll-network
+  # MongoDB, created by iplvr-infra.
+  platform:
+    external: true
