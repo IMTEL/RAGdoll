@@ -5,7 +5,8 @@ FastAPI backend for a VR chatbot with Retrieval-Augmented Generation (RAG). Host
 ## Prerequisites
 - [Git](https://git-scm.com/downloads)
 - [uv](https://docs.astral.sh/uv/) (Python 3.12)
-- [Docker](https://www.docker.com/products/docker-desktop) for MongoDB, Keycloak and Mailpit
+- [Docker](https://www.docker.com/products/docker-desktop)
+- [iplvr-infra](https://github.com/IMTEL/iplvr-infra) running locally: it provides MongoDB, Keycloak and Mailpit
 
 ## Setup
 ```sh
@@ -20,8 +21,7 @@ cp .env.example .env   # then edit the values
 | Variable | Purpose |
 |---|---|
 | `FERNET_KEY` | Encrypts stored provider API keys. Accepts a comma-separated list: the first key encrypts, all keys decrypt (rotation). |
-| `KEYCLOAK_*` | Keycloak realm, client and issuer/JWKS settings for login. |
-| `SMTP_*` | Outgoing mail for Keycloak (password reset). Unset = local Mailpit. |
+| `KEYCLOAK_*` | Keycloak realm, client and issuer/JWKS settings for login. Keycloak itself runs in iplvr-infra. |
 | `AUTH_BOOTSTRAP_ENABLED` | Debug bootstrap of auth data (needs a logged-in user). Keep `false` in production. |
 | `PUBLIC_SPEECH_ENDPOINTS` | Default `false`: STT, TTS and translate need `Authorization: Bearer <user JWT or access key>`; with an access key also send `X-Agent-Id` (not needed with a user JWT). |
 | `LOG_LEVEL`, `LOG_FILE` | Log level (default `INFO`) and optional rotating log file. |
@@ -34,16 +34,19 @@ cp .env.example .env   # then edit the values
 
 ## Running locally
 
-### With Docker Compose (backend, MongoDB, Keycloak, Mailpit)
+Start iplvr-infra first (see "Local development" in its README). It runs MongoDB, Keycloak and
+Mailpit for every app:
+- Keycloak: http://localhost:8080
+- Mailpit inbox (password reset emails): http://localhost:8025
+
+### With Docker Compose (backend, LibreTranslate)
 ```sh
 docker compose -f docker-compose.local.yml up --build
 ```
 - API: http://localhost:8000 (docs at `/docs`)
-- Keycloak: http://localhost:8080
-- Mailpit inbox (password reset emails): http://localhost:8025
 
 ### Backend only
-Start MongoDB (and Keycloak if you need login) separately, then:
+With iplvr-infra running:
 ```sh
 uv run uvicorn src.main:app --reload
 curl http://127.0.0.1:8000/ping    # {"status":"I AM ALIVE!"}
