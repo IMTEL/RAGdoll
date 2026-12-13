@@ -13,7 +13,7 @@ MongoDB is not part of this stack. It runs in the shared **iplvr-infra** repo, w
 the server uses: one MongoDB server, one database and one login per app. RAGdoll's data is the
 `ragdoll_prod` database, and RAGdoll logs in as `ragdoll_app`, which can use nothing else. Start
 iplvr-infra before RAGdoll: it creates the `platform` network the backend joins. Moving a server
-where MongoDB still runs in this stack: see "Moving the existing server" in iplvr-infra's README.
+where MongoDB still runs in this stack: see "Moving RAGdoll's MongoDB here" in iplvr-infra's README.
 
 All of RAGdoll's own persistent data is in named Docker volumes (see `docker-compose.yml`):
 
