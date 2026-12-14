@@ -14,6 +14,10 @@ from src.rag_service.dao.user.base import UserDao
 
 logger = logging.getLogger(__name__)
 
+# How long to wait for Keycloak's discovery document at startup. Without a limit an
+# unreachable Keycloak makes the backend hang on startup instead of failing.
+OIDC_CONFIG_TIMEOUT_SECONDS = 10
+
 
 @dataclass
 class KeycloakUserData:
@@ -39,7 +43,12 @@ class KeycloakAuthProvider(AuthProvider):
         self.issuer = issuer.rstrip("/")
         if self.issuer not in self.allowed_issuers:
             raise ValueError("This is not a valid issuer")
-        oidc_config = requests.get(f"{issuer}/.well-known/openid-configuration").json()
+        response = requests.get(
+            f"{issuer}/.well-known/openid-configuration",
+            timeout=OIDC_CONFIG_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        oidc_config = response.json()
         self.signing_algos = oidc_config["id_token_signing_alg_values_supported"]
         # This should be fetched trough the oidc_config instead, however docker connection issues is causing some issues with
         # Localhost development testing
