@@ -28,6 +28,12 @@ jobs:
       # with sigstore/fulcio when running outside of PRs.
       id-token: write
 
+    # Push only when the registry login is configured. Without HARBOR_USER and HARBOR_TOKEN
+    # (forks, a new repo, expired secrets) the image is still built, so the Dockerfile is
+    # checked, but nothing is pushed and the job does not fail on the login.
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' && secrets.HARBOR_USER != '' && secrets.HARBOR_TOKEN != '' }}
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v7
@@ -41,7 +47,7 @@ jobs:
       # Install the cosign tool except on PR
       # https://github.com/sigstore/cosign-installer
       - name: Install cosign
-        if: github.event_name != 'pull_request'
+        if: env.PUSH == 'true'
         uses: sigstore/cosign-installer@59acb6260d9c0ba8f4a2f9d9b48431a222b68e20 #v3.5.0
         with:
           cosign-release: "v2.2.4"
@@ -55,7 +61,7 @@ jobs:
       # Login against a Docker registry except on PR
       # https://github.com/docker/login-action
       - name: Log into registry ${{ env.REGISTRY }}
-        if: github.event_name != 'pull_request'
+        if: env.PUSH == 'true'
         uses: docker/login-action@v4 # v3.0.0
         with:
           registry: ${{env.REGISTRY}}
@@ -83,11 +89,15 @@ jobs:
         uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Registry login not configured
+        if: env.PUSH != 'true' && github.event_name != 'pull_request'
+        run: echo "::warning::HARBOR_USER / HARBOR_TOKEN are not set; the image was built but not pushed."
 
       # Sign the resulting Docker image digest except on PRs.
       # This will only write to the public Rekor transparency log when the Docker
@@ -95,11 +105,11 @@ jobs:
       # transparency data even for private images, pass --force to cosign below.
       # https://github.com/sigstore/cosign
       - name: Sign the published Docker image
-        if: ${{ github.event_name != 'pull_request' }}
+        if: env.PUSH == 'true'
         env:
           # https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
           TAGS: ${{ steps.meta.outputs.tags }}
           DIGEST: ${{ steps.build-and-push.outputs.digest }}
         # This step uses the identity token to provision an ephemeral certificate
         # against the sigstore community Fulcio instance.
-        run: echo "${TAGS}" | xargs -I {} cosign sign --yes {}@${DIGEST}
+        run: echo "${TAGS}" | xargs -I {} cosign sign --yes "{}@${DIGEST}"
