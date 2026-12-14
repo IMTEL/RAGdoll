@@ -55,10 +55,21 @@ uv run pytest
 ```
 `pytest-env` sets `RUNNING_TESTS=true`, which makes the app use test-safe configuration. No MongoDB is needed: `tests/conftest.py` replaces pymongo with mongomock (this is also what CI runs).
 
-To run against a real MongoDB instead, set `USE_MONGOMOCK=false` (environment or `.env`; default `true`). The tests then use `MOCK_MONGODB_URI` and `MOCK_MONGODB_DATABASE`, which is how to check behaviour mongomock does not model, such as TTL indexes:
+To run against a real MongoDB instead, set `USE_MONGOMOCK=false` (environment or `.env`; default `true`). The tests then use `MOCK_MONGODB_URI` and `MOCK_MONGODB_DATABASE`, which is how to check behaviour mongomock does not model, such as TTL indexes. Every collection in that database is emptied before each test, so the database name must contain `test` (the default is `test_database`); use a throwaway server:
 ```sh
-USE_MONGOMOCK=false MOCK_MONGODB_URI=mongodb://localhost:27017 uv run pytest
+docker run -d --name ragdoll-test-mongo -p 127.0.0.1:27019:27017 mongo:7
+USE_MONGOMOCK=false MOCK_MONGODB_URI=mongodb://localhost:27019 uv run pytest
 ```
+
+`tests/integration/test_keycloak_live.py` runs RAGdoll's token check and Keycloak admin client against a real Keycloak, in a throwaway realm it creates and deletes. It is skipped unless `KEYCLOAK_TEST_URL` is set:
+```sh
+docker run -d --name ragdoll-test-keycloak -p 127.0.0.1:8081:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+  quay.io/keycloak/keycloak:26.0 start-dev
+KEYCLOAK_TEST_URL=http://localhost:8081 uv run pytest tests/integration
+```
+
+CI runs the suite both ways: with mongomock (job "Tests"), and against a real MongoDB and Keycloak started inside the job (job "Integration"). Neither needs any GitHub secrets; only pushing the Docker image to the registry does, and that step is skipped when `HARBOR_USER` / `HARBOR_TOKEN` are not set.
 
 Lint and format checks:
 ```sh

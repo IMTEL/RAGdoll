@@ -71,8 +71,81 @@ jobs:
 
       - name: Upload coverage to Codecov (optional)
         if: always()
-        uses: codecov/codecov-action@v3
+        uses: codecov/codecov-action@v5
         with:
-          file: ./coverage.xml
+          files: ./coverage.xml
           fail_ci_if_error: false
         continue-on-error: true
+
+  integration:
+    # The same suite against a real MongoDB instead of mongomock, plus RAGdoll's Keycloak
+    # code against a real Keycloak (tests/integration/test_keycloak_live.py). Needs no secrets:
+    # both run as throwaway containers in the job.
+    runs-on: ubuntu-latest
+    name: Integration (real MongoDB and Keycloak)
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Keycloak
+        # Same version as iplvr-infra. Started first: it takes about half a minute.
+        run: |
+          docker run -d --name keycloak -p 8081:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+            quay.io/keycloak/keycloak:26.0 start-dev
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libmagic1 libgl1 libglib2.0-0 poppler-utils
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Create .env file for testing
+        run: |
+          cat << EOF > .env
+          ENV=dev
+          RUNNING_TESTS=true
+          USE_MONGOMOCK=false
+          MOCK_MONGODB_URI=mongodb://localhost:27017
+          MOCK_MONGODB_DATABASE=test_database
+          RAG_DATABASE_SYSTEM=mongodb
+          ACCESS_SERVICE=mock
+          FERNET_KEY=$(uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+          EOF
+
+      - name: Wait for Keycloak
+        run: |
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:8081/realms/master > /dev/null && exit 0
+            sleep 3
+          done
+          docker logs keycloak
+          exit 1
+
+      - name: Run tests
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+          KEYCLOAK_TEST_URL: http://localhost:8081
+        run: uv run pytest tests/ --no-cov
+
+      - name: Keycloak log
+        if: failure()
+        run: docker logs keycloak 2>&1 | tail -100
