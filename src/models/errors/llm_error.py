@@ -88,3 +88,24 @@ class LLMGenerationError(LLMError):
         if original_error:
             message += f"\n\nDetails: {original_error}"
         super().__init__(message, provider, model, status_code=503)
+
+
+class LLMTimeoutError(LLMGenerationError):
+    """The model did not answer within LLM_TIMEOUT_SECONDS (HTTP 504).
+
+    A model that is down often accepts the request and never answers. Without its own
+    error this looked like any other failure, after the proxy in front of RAGdoll had
+    already given up with an empty 504.
+    """
+
+    def __init__(self, provider: str, model: str, timeout_seconds: float):
+        LLMError.__init__(
+            self,
+            f"The model '{model}' at {provider} did not answer within "
+            f"{timeout_seconds:g} seconds. It may be down or overloaded: try again "
+            f"later, or choose another model for this agent.",
+            provider,
+            model,
+            status_code=504,
+        )
+        self.timeout_seconds = timeout_seconds
