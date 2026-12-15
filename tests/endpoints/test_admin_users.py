@@ -3,9 +3,6 @@
 Spec decision 3: a disabled user's agents keep working through access keys.
 """
 
-import json
-from pathlib import Path
-
 import pytest
 
 from src.auth.keycloak_admin import KeycloakAdminError
@@ -15,7 +12,6 @@ from src.routes import admin as admin_routes
 from tests.endpoints.conftest import sample_agent
 
 
-REALM_FILE = Path(__file__).resolve().parents[2] / "keycloak" / "realm-ragdoll.json"
 DISABLED_USER = "This account has been disabled"
 NOT_CONFIGURED = "User disabling is not configured on this server"
 
@@ -345,32 +341,6 @@ def test_list_admins_keycloak_failure_502(auth_env, admin, keycloak):
 def test_list_admins_non_admin_403(auth_env, keycloak):
     _, token = auth_env.add_user("plain-sub")
     assert auth_env.client.get("/admin/admins", headers=_h(token)).status_code == 403
-
-
-# --- realm file -------------------------------------------------------------
-
-
-def test_realm_defines_admin_api_client_and_service_account():
-    realm = json.loads(REALM_FILE.read_text(encoding="utf-8"))
-
-    client = next(c for c in realm["clients"] if c["clientId"] == "ragdoll-admin-api")
-    assert client["publicClient"] is False
-    assert client["serviceAccountsEnabled"] is True
-    assert client["standardFlowEnabled"] is False
-    assert client.get("directAccessGrantsEnabled") is False
-
-    account = next(
-        u
-        for u in realm["users"]
-        if u.get("serviceAccountClientId") == "ragdoll-admin-api"
-    )
-    assert account["username"] == "service-account-ragdoll-admin-api"
-    assert account["enabled"] is True
-    assert sorted(account["clientRoles"]["realm-management"]) == [
-        "manage-users",
-        "view-realm",
-        "view-users",
-    ]
 
 
 def test_auth_service_rejects_disabled_user_for_direct_callers():

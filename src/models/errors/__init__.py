@@ -6,6 +6,7 @@ from src.models.errors.llm_error import (
     LLMAPIError,
     LLMError,
     LLMGenerationError,
+    LLMTimeoutError,
 )
 from src.models.errors.retrieval_error import RetrievalFailedError
 
@@ -17,5 +18,6 @@ __all__ = [
     "LLMAPIError",
     "LLMError",
     "LLMGenerationError",
+    "LLMTimeoutError",
     "RetrievalFailedError",
 ]

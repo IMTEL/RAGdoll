@@ -3,13 +3,14 @@
 Used by the owner's ``DELETE /agents/{id}`` and the admin's
 ``DELETE /admin/agents/{id}``. Removes the agent's documents (with their
 chunks and FAISS vectors), its FAISS files, its progress and upload entries,
-and its id from every user's owned and collaborating agents.
+its counsellor feedback, and its id from every user's owned and collaborating
+agents.
 """
 
 import logging
 from functools import cache
 
-from src.globals import agent_dao, progress_dao, user_dao
+from src.globals import agent_dao, feedback_dao, progress_dao, user_dao
 from src.rag_service.dao.context.faiss_vector_store import FAISSVectorStoreManager
 from src.rag_service.dao.document.base import DocumentDAO
 from src.rag_service.dao.factory import get_document_dao
@@ -64,6 +65,7 @@ def delete_agent_completely(agent_id: str) -> bool:
     _delete_documents(agent_id)
     FAISSVectorStoreManager().delete_agent(agent_id)
     progress_dao.delete_for_agent(agent_id)
+    feedback_dao.delete_by_agent(agent_id)
     remove_memberships(agent_id)
     agent_dao.delete_agent_by_id(agent_id)
     logger.info("Deleted agent %s and its data", agent_id)

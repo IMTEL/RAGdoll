@@ -76,6 +76,32 @@ def _isolated_faiss_index_dir(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(faiss_vector_store.FAISSVectorStoreManager, "_stores", {})
 
 
+@pytest.fixture(autouse=True)
+def _empty_real_database():
+    # Each mongomock MongoClient has its own in-memory store, so every DAO a
+    # test builds starts empty. A real server keeps data across tests, so with
+    # USE_MONGOMOCK=false empty every collection of the test database first.
+    # delete_many (not drop) keeps the indexes the DAOs in src.globals created
+    # at import time; they are not rebuilt.
+    if USE_MONGOMOCK:
+        yield
+        return
+    config = Config()
+    if "test" not in config.MONGODB_DATABASE:
+        pytest.exit(
+            f"Refusing to empty MongoDB database {config.MONGODB_DATABASE!r}: "
+            "MOCK_MONGODB_DATABASE must name a test database (containing 'test')."
+        )
+    client = pymongo.MongoClient(config.MONGODB_URI)
+    try:
+        db = client[config.MONGODB_DATABASE]
+        for name in db.list_collection_names():
+            db[name].delete_many({})
+    finally:
+        client.close()
+    yield
+
+
 @pytest.fixture
 def progress_store(monkeypatch):
     """A fresh in-memory progress DAO, installed in every route module."""

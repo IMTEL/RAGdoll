@@ -1,7 +1,5 @@
 """Admin identity: the ``ragdoll-admin`` realm role, ``require_admin`` and ``/admin/me``."""
 
-import json
-from pathlib import Path
 from typing import Annotated
 
 import pytest
@@ -16,7 +14,6 @@ from tests.endpoints.conftest import AuthEnv, make_jwt, sample_agent
 ME = "/admin/me"
 # Test-only route guarded by require_admin, until a real admin route exists.
 GUARDED = "/admin/_test-require-admin"
-REALM_FILE = Path(__file__).resolve().parents[2] / "keycloak" / "realm-ragdoll.json"
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -114,14 +111,6 @@ def test_role_removed_takes_effect_next_request(auth_env: AuthEnv):
     me = auth_env.client.get(ME, headers=_bearer(plain_token)).json()
     assert me["user_id"] == user.id
     assert me["is_admin"] is False
-
-
-def test_realm_file_defines_admin_role():
-    realm = json.loads(REALM_FILE.read_text(encoding="utf-8"))
-
-    role_names = {role["name"] for role in realm["roles"]["realm"]}
-
-    assert "ragdoll-admin" in role_names
 
 
 @pytest.mark.parametrize(

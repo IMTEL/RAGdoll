@@ -287,7 +287,8 @@ class TestResolution:
         assert listed.json()["llm_api_key_invalid"] is True
         assert listed.json()["embedding_api_key_invalid"] is False
 
-        # The real Idun client refuses an empty key: 401, not a 500.
+        # The real Idun client refuses an empty key: 502 (the agent's key failed at
+        # the provider), not a 500, and not 401 (that would mean "not logged in").
         response = auth_env.client.post(
             "/api/chat/ask",
             json={
@@ -296,7 +297,7 @@ class TestResolution:
             },
             headers=_bearer(token),
         )
-        assert response.status_code == 401
+        assert response.status_code == 502
 
     def test_upload_uses_the_referenced_embedding_key(
         self, owner_env, monkeypatch, tmp_path

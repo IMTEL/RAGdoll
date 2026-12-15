@@ -21,6 +21,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 from pymongo.errors import PyMongoError
 
+from src.access_service.candidate_client import (
+    candidate_may_chat_with,
+    is_candidate_client_key,
+)
 from src.config import Config
 from src.models.chat.command import (
     Command,
@@ -37,6 +41,7 @@ from src.routes.progress import get_recent_progress_for_session
 from src.transcribe import transcribe_audio
 from src.tts import get_tts_service, synthesize_sentences
 from src.utils.path_dependencies import (
+    agent_with_id,
     get_optional_bearer,
     get_optional_user,
     has_agent_call_access,
@@ -44,6 +49,7 @@ from src.utils.path_dependencies import (
     require_credentials,
     require_speech_access,
 )
+from src.utils.provider_errors import provider_error_status
 from src.whisper_model import warmup_whisper_model
 
 
@@ -185,6 +191,17 @@ def _authorize_command(command: Command, bearer: str | None) -> "Agent":
         if command.access_key is None
         else command.access_key
     )
+    # The Candidate's shared client key may chat with published agents and the
+    # observer only, and never with one an admin has disabled. It never learns
+    # the role names (they are the owner's own labels), so the agent's first
+    # role is used for it.
+    if is_candidate_client_key(credentials):
+        agent = agent_with_id(command.agent_id)
+        if not candidate_may_chat_with(agent):
+            raise HTTPException(status_code=403, detail="Unauthorized")
+        require_agent_enabled(agent)
+        command.active_role_id = agent.roles[0].name if agent.roles else None
+        return agent
     agent = has_agent_call_access(command.agent_id, get_optional_user(credentials))
     return require_agent_enabled(agent)
 
@@ -209,10 +226,11 @@ def _answer(command: Command, agent: "Agent") -> dict:
             status_code=503,
         ) from e
     except (LLMAPIError, EmbeddingAPIError) as e:
-        # API-related errors (auth, quota, model not found, insufficient tokens)
+        # API-related errors (auth, quota, model not found, insufficient tokens).
+        # The agent's stored key failed at the provider: never 401/403.
         raise HTTPException(
             detail=str(e),
-            status_code=e.status_code,
+            status_code=provider_error_status(e.status_code, key_from="agent"),
         ) from e
     except LLMGenerationError as e:
         # Generation/service errors

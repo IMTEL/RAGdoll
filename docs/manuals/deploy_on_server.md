@@ -9,17 +9,31 @@ Traffic is allowed from NTNU’s internal network to reach your Docker container
 
 ## Where the data lives
 
-All persistent data is in named Docker volumes (see `docker-compose.yml`):
+MongoDB and Keycloak are not part of this stack. They run in the shared **iplvr-infra** repo,
+which every app on the server uses:
+
+- **MongoDB:** one server, one database and one login per app. RAGdoll's data is the `ragdoll_prod`
+  database, and RAGdoll logs in as `ragdoll_app`, which can use nothing else.
+- **Keycloak:** one login for every app, realm `ragdoll`, with its own PostgreSQL. The backend
+  reaches it at `http://keycloak:8080`, as before. Its admin login, SMTP settings and realm file
+  (`keycloak/realm-ragdoll.json`) are in iplvr-infra.
+
+Start iplvr-infra before RAGdoll: it creates the `platform` network the backend joins. Moving a
+server where either still runs in this stack: see "Moving RAGdoll's MongoDB here" and "Moving
+RAGdoll's Keycloak here" in iplvr-infra's README, in that order.
+
+All of RAGdoll's own persistent data is in named Docker volumes (see `docker-compose.yml`):
 
 | Volume | Contents |
 |---|---|
-| `ragdoll_keycloak_data` | Keycloak: user accounts, passwords, realm settings |
-| `ragdoll_mongodb_data` | MongoDB: agents, RAGdoll user records, documents, chunks, progress |
 | `ragdoll_faiss_indices` | FAISS vector indexes (can be rebuilt from MongoDB with `scripts/rebuild_faiss_index.py --all`) |
+| MongoDB's volume, owned by iplvr-infra | MongoDB: agents, RAGdoll user records, documents, chunks, progress |
+| `platform_keycloak_db`, owned by iplvr-infra | Keycloak: user accounts, passwords, realm settings |
+| `ragdoll_keycloak_data` | Keycloak's data from before the move to iplvr-infra. No longer used; delete once the move is confirmed |
 
 `docker compose down` and `docker compose up -d --build` (what the deploy does) keep these volumes. **Never run `docker compose down -v` or `docker volume prune` on the server**: that deletes them.
 
-Keycloak imports `keycloak/realm-ragdoll.json` only when the `ragdoll` realm does not exist yet. On an existing server the import is skipped, so users are never overwritten, but changes to that file must be applied by hand in the Keycloak admin console.
+Keycloak (in iplvr-infra) imports `keycloak/realm-ragdoll.json` only when the `ragdoll` realm does not exist yet. On an existing server the import is skipped, so users are never overwritten, but changes to that file must be applied by hand in the Keycloak admin console.
 
 ### Admin role
 
@@ -31,9 +45,9 @@ Admins disable and enable users through the Keycloak admin API, using a service-
 
 **Treat its secret like the Keycloak admin password.** `manage-users` lets the holder assign realm roles, including `ragdoll-admin`, so whoever has the `ragdoll-admin-api` client secret can make any account a RAGdoll admin. Keycloak's `/realms/` and `/admin/` paths are reachable through the public proxy, so a leaked secret is usable from outside the server.
 
-`KEYCLOAK_ADMIN_CLIENT_SECRET` in the server's `.env` is required by `docker compose`; there is no default. Generate it with `openssl rand -hex 32`. The keycloak service and the backend both read this one variable.
+`KEYCLOAK_ADMIN_CLIENT_SECRET` is set in two places with the same value: `iplvr-infra/.env` (Keycloak, required there by `docker compose`) and `RAGdoll/.env` (the backend). Generate it with `openssl rand -hex 32`.
 
-**New installs:** Keycloak imports the client `ragdoll-admin-api` from `keycloak/realm-ragdoll.json` and fills in its secret from `KEYCLOAK_ADMIN_CLIENT_SECRET` at import time. Set the variable before the first `docker compose up`. Changing the variable later does not change the secret in Keycloak, because the realm is imported only once; rotate it as below.
+**New installs:** Keycloak imports the client `ragdoll-admin-api` from iplvr-infra's `keycloak/realm-ragdoll.json` and fills in its secret from `KEYCLOAK_ADMIN_CLIENT_SECRET` at import time. Set the variable before iplvr-infra's first `docker compose up`. Changing the variable later does not change the secret in Keycloak, because the realm is imported only once; rotate it as below.
 
 **Existing server, client not created yet:** create it once:
 
@@ -63,19 +77,9 @@ The admins list (`GET /admin/admins`, the "Admins" view in RAGdollConfig) shows 
 
 ## Back up before every deploy
 
-Run from the directory containing `docker-compose.yml` on the server:
-
 ```sh
-# 1. MongoDB (consistent online dump)
-docker compose exec mongodb mongodump --archive=/tmp/pre-deploy.archive \
-  -u admin -p "$MONGODB_ROOT_PASSWORD" --authenticationDatabase admin
-docker compose cp mongodb:/tmp/pre-deploy.archive ./backup-$(date +%F)-mongo.archive
-
-# 2. Keycloak users and realm (stop it briefly for a clean copy)
-docker compose stop keycloak
-docker run --rm -v ragdoll_keycloak_data:/data -v "$PWD":/backup alpine \
-  tar czf /backup/backup-$(date +%F)-keycloak.tgz -C /data .
-docker compose start keycloak
+# MongoDB and Keycloak (consistent online dumps), from the iplvr-infra directory
+scripts/backup.sh
 ```
 
 Keep the files somewhere other than the server as well.
@@ -83,14 +87,10 @@ Keep the files somewhere other than the server as well.
 ## Restore
 
 ```sh
-# MongoDB: replaces the dumped databases
-docker compose cp ./backup-YYYY-MM-DD-mongo.archive mongodb:/tmp/restore.archive
-docker compose exec mongodb mongorestore --drop --archive=/tmp/restore.archive \
-  -u admin -p "$MONGODB_ROOT_PASSWORD" --authenticationDatabase admin
+# From the iplvr-infra directory.
+# MongoDB: replaces RAGdoll's database only
+scripts/restore.sh backups/YYYY-MM-DD-HHMM-mongo.archive ragdoll_prod
 
-# Keycloak: replaces all Keycloak data
-docker compose stop keycloak
-docker run --rm -v ragdoll_keycloak_data:/data -v "$PWD":/backup alpine \
-  sh -c "rm -rf /data/* && tar xzf /backup/backup-YYYY-MM-DD-keycloak.tgz -C /data"
-docker compose start keycloak
+# Keycloak: replaces every account, password and realm setting, for every app
+scripts/restore-keycloak.sh backups/YYYY-MM-DD-HHMM-keycloak.dump
 ```

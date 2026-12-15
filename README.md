@@ -5,7 +5,8 @@ FastAPI backend for a VR chatbot with Retrieval-Augmented Generation (RAG). Host
 ## Prerequisites
 - [Git](https://git-scm.com/downloads)
 - [uv](https://docs.astral.sh/uv/) (Python 3.12)
-- [Docker](https://www.docker.com/products/docker-desktop) for MongoDB, Keycloak and Mailpit
+- [Docker](https://www.docker.com/products/docker-desktop)
+- [iplvr-infra](https://github.com/IMTEL/iplvr-infra) running locally: it provides MongoDB, Keycloak and Mailpit
 
 ## Setup
 ```sh
@@ -20,8 +21,7 @@ cp .env.example .env   # then edit the values
 | Variable | Purpose |
 |---|---|
 | `FERNET_KEY` | Encrypts stored provider API keys. Accepts a comma-separated list: the first key encrypts, all keys decrypt (rotation). |
-| `KEYCLOAK_*` | Keycloak realm, client and issuer/JWKS settings for login. |
-| `SMTP_*` | Outgoing mail for Keycloak (password reset). Unset = local Mailpit. |
+| `KEYCLOAK_*` | Keycloak realm, client and issuer/JWKS settings for login. Keycloak itself runs in iplvr-infra. |
 | `AUTH_BOOTSTRAP_ENABLED` | Debug bootstrap of auth data (needs a logged-in user). Keep `false` in production. |
 | `PUBLIC_SPEECH_ENDPOINTS` | Default `false`: STT, TTS and translate need `Authorization: Bearer <user JWT or access key>`; with an access key also send `X-Agent-Id` (not needed with a user JWT). |
 | `LOG_LEVEL`, `LOG_FILE` | Log level (default `INFO`) and optional rotating log file. |
@@ -34,16 +34,19 @@ cp .env.example .env   # then edit the values
 
 ## Running locally
 
-### With Docker Compose (backend, MongoDB, Keycloak, Mailpit)
+Start iplvr-infra first (see "Local development" in its README). It runs MongoDB, Keycloak and
+Mailpit for every app:
+- Keycloak: http://localhost:8080
+- Mailpit inbox (password reset emails): http://localhost:8025
+
+### With Docker Compose (backend, LibreTranslate)
 ```sh
 docker compose -f docker-compose.local.yml up --build
 ```
 - API: http://localhost:8000 (docs at `/docs`)
-- Keycloak: http://localhost:8080
-- Mailpit inbox (password reset emails): http://localhost:8025
 
 ### Backend only
-Start MongoDB (and Keycloak if you need login) separately, then:
+With iplvr-infra running:
 ```sh
 uv run uvicorn src.main:app --reload
 curl http://127.0.0.1:8000/ping    # {"status":"I AM ALIVE!"}
@@ -55,10 +58,21 @@ uv run pytest
 ```
 `pytest-env` sets `RUNNING_TESTS=true`, which makes the app use test-safe configuration. No MongoDB is needed: `tests/conftest.py` replaces pymongo with mongomock (this is also what CI runs).
 
-To run against a real MongoDB instead, set `USE_MONGOMOCK=false` (environment or `.env`; default `true`). The tests then use `MOCK_MONGODB_URI` and `MOCK_MONGODB_DATABASE`, which is how to check behaviour mongomock does not model, such as TTL indexes:
+To run against a real MongoDB instead, set `USE_MONGOMOCK=false` (environment or `.env`; default `true`). The tests then use `MOCK_MONGODB_URI` and `MOCK_MONGODB_DATABASE`, which is how to check behaviour mongomock does not model, such as TTL indexes. Every collection in that database is emptied before each test, so the database name must contain `test` (the default is `test_database`); use a throwaway server:
 ```sh
-USE_MONGOMOCK=false MOCK_MONGODB_URI=mongodb://localhost:27017 uv run pytest
+docker run -d --name ragdoll-test-mongo -p 127.0.0.1:27019:27017 mongo:7
+USE_MONGOMOCK=false MOCK_MONGODB_URI=mongodb://localhost:27019 uv run pytest
 ```
+
+`tests/integration/test_keycloak_live.py` runs RAGdoll's token check and Keycloak admin client against a real Keycloak, in a throwaway realm it creates and deletes. It is skipped unless `KEYCLOAK_TEST_URL` is set:
+```sh
+docker run -d --name ragdoll-test-keycloak -p 127.0.0.1:8081:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+  quay.io/keycloak/keycloak:26.0 start-dev
+KEYCLOAK_TEST_URL=http://localhost:8081 uv run pytest tests/integration
+```
+
+CI runs the suite both ways: with mongomock (job "Tests"), and against a real MongoDB and Keycloak started inside the job (job "Integration"). Neither needs any GitHub secrets; only pushing the Docker image to the registry does, and that step is skipped when `HARBOR_USER` / `HARBOR_TOKEN` are not set.
 
 Lint and format checks:
 ```sh
