@@ -21,7 +21,8 @@ from src.context_upload import process_file_and_store
 from src.globals import agent_dao, auth_service, progress_dao, user_dao
 from src.models.agent import Agent
 from src.models.users.user import User
-from src.rag_service.dao.factory import get_document_dao
+from src.rag_service.dao.factory import get_context_dao, get_document_dao
+from src.services.reembed import reembed_agent
 from src.utils.path_dependencies import get_auth, require_user_or_access_key
 from src.utils.provider_keys import resolve_provider_keys
 
@@ -280,6 +281,117 @@ def upload_document_for_agent(
         # Clean up temp file if upload failed
         file_location.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+def _reembed_background(
+    agent_id: str,
+    embedding_model: str,
+    embedding_api_key: str | None,
+    task_id: str,
+):
+    """Background task: re-embed the agent's chunks, reporting to the upload task."""
+
+    def update_progress(progress_percent: int, message: str):
+        progress_dao.update_upload_task(
+            task_id,
+            {
+                "status": "processing",
+                "progress_percent": progress_percent,
+                "message": message,
+            },
+        )
+
+    progress_dao.update_upload_task(
+        task_id, {"status": "processing", "started_at": datetime.now(UTC)}
+    )
+    try:
+        count = reembed_agent(
+            agent_id,
+            embedding_model,
+            embedding_api_key,
+            get_context_dao().collection,
+            progress=update_progress,
+        )
+        progress_dao.update_upload_task(
+            task_id,
+            {
+                "status": "complete",
+                "progress_percent": 100,
+                "completed_at": datetime.now(UTC),
+                "message": f"Updated the embeddings of {count} chunks "
+                f"with {embedding_model}",
+            },
+        )
+    except Exception as e:  # noqa: BLE001 - any failure must end up on the task
+        logger.error(f"Re-embedding agent '{agent_id}' failed: {e}")
+        progress_dao.update_upload_task(
+            task_id,
+            {
+                "status": "error",
+                "progress_percent": 0,
+                "completed_at": datetime.now(UTC),
+                "message": f"Updating the embeddings failed: {e!s}",
+            },
+        )
+
+
+@router.post("/documents/reembed")
+def reembed_documents_for_agent(
+    agent_id: str,
+    background_tasks: BackgroundTasks,
+    authorize: Annotated[str | None, Depends(get_auth)] = None,
+):
+    """Recompute the embeddings of all the agent's documents with its current embedding model.
+
+    Use it after changing an agent's embedding model: the stored embeddings were made with
+    the old model, and retrieval fails (IndexDimensionMismatchError) until they are redone.
+    Works from the stored chunk text, so no files are uploaded again. Runs in the background;
+    follow it with GET /upload/status/{task_id}. If the provider fails, nothing is changed.
+
+    Raises:
+        HTTPException: 404 if the agent does not exist or has no documents.
+    """
+    if os.getenv("DISABLE_AUTH", "").lower() != "true" and authorize is not None:
+        auth_service.auth(authorize, agent_id)
+    agent = agent_dao.get_agent_by_id(agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found")
+    chunks = get_context_dao().collection.count_documents({"agent_id": agent_id})
+    if chunks == 0:
+        raise HTTPException(
+            status_code=404, detail=f"Agent '{agent_id}' has no documents to update"
+        )
+
+    task_id = str(uuid.uuid4())
+    progress_dao.create_upload_task(
+        {
+            "task_id": task_id,
+            "task_name": "reembed",
+            "filename": None,
+            "agent_id": agent_id,
+            "status": "queued",
+            "progress_percent": 0,
+            "started_at": None,
+            "completed_at": None,
+            "message": f"Queued: update {chunks} chunks to {agent.embedding_model}",
+            "document_id": None,
+            "created_at": datetime.now(UTC),
+        }
+    )
+    background_tasks.add_task(
+        _reembed_background,
+        agent_id=agent_id,
+        embedding_model=agent.embedding_model,
+        embedding_api_key=resolve_provider_keys(agent, user_dao).embedding_api_key,
+        task_id=task_id,
+    )
+    return {
+        "task_id": task_id,
+        "agent_id": agent_id,
+        "status": "queued",
+        "chunks": chunks,
+        "embedding_model": agent.embedding_model,
+    }
 
 
 @router.get("/upload/status/{task_id}")
