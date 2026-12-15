@@ -6,6 +6,7 @@ from google import genai
 from google.genai import types as genai_types
 from openai import (
     APIError,
+    APITimeoutError,
     AuthenticationError,
     NotFoundError,
     OpenAI,
@@ -14,7 +15,7 @@ from openai import (
 )
 
 from src.config import Config
-from src.models.errors import LLMAPIError, LLMGenerationError
+from src.models.errors import LLMAPIError, LLMGenerationError, LLMTimeoutError
 from src.models.model import Model
 from src.utils.client_cache import ClientCache, key_hash
 
@@ -180,6 +181,8 @@ class IdunLLM(LLM):
         except LLMGenerationError:
             # Re-raise generation errors
             raise
+        except requests.Timeout as e:
+            raise LLMTimeoutError("idun", self.model, self.timeout) from e
         except Exception as e:
             # Catch any other errors (network issues, JSON parsing, etc.)
             raise LLMGenerationError("idun", self.model, str(e)) from e
@@ -198,7 +201,11 @@ class OpenAILLM(LLM):
                 "OpenAILLM requires an explicit api_key. No fallback to config.",
                 401,
             )
-        self.client = OpenAI(api_key=api_key, timeout=self.config.LLM_TIMEOUT_SECONDS)
+        # No automatic retries: after a timeout the SDK would wait the whole timeout again
+        # (twice by default), so a model that is down held the request for minutes.
+        self.client = OpenAI(
+            api_key=api_key, timeout=self.config.LLM_TIMEOUT_SECONDS, max_retries=0
+        )
         self.client.models
 
     def generate(
@@ -233,6 +240,10 @@ class OpenAILLM(LLM):
             ) from e
         except RateLimitError as e:
             raise LLMAPIError("openai", self.model, "quota", str(e), 429) from e
+        except APITimeoutError as e:  # before APIError, its parent class
+            raise LLMTimeoutError(
+                "openai", self.model, self.config.LLM_TIMEOUT_SECONDS
+            ) from e
         except NotFoundError as e:
             raise LLMAPIError(
                 "openai", self.model, "model_not_found", str(e), 404
