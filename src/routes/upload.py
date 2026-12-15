@@ -442,7 +442,12 @@ def delete_document(
         # Get the agent that owns this document
         agent = agent_dao.get_agent_by_id(document.agent_id)
         if agent.id != agent_id:
-            raise HTTPException(status_code=401, detail="Missmatch in agent_ids")
+            # The document belongs to another agent: for this agent it does not exist.
+            # Not 401, which clients read as "not logged in".
+            raise HTTPException(
+                status_code=404,
+                detail=f"Document '{document_id}' not found for agent '{agent_id}'",
+            )
 
         if agent:
             updated = False

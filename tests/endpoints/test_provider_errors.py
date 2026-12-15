@@ -166,3 +166,29 @@ def test_agent_key_rejected_during_chat_is_502(auth_env, monkeypatch, error):
 
     assert response.status_code == 502, response.text
     assert response.json()["detail"]
+
+
+def test_deleting_another_agents_document_is_404_not_401(auth_env, monkeypatch):
+    from types import SimpleNamespace
+
+    from src.routes import upload as upload_routes
+    from src.utils import path_dependencies
+
+    mine = auth_env.agent_dao.add_agent(sample_agent("Mine"))
+    theirs = auth_env.agent_dao.add_agent(sample_agent("Theirs"))
+    _, token = auth_env.add_user("owner-sub", owned_agents=[mine.id])
+    documents = SimpleNamespace(
+        get_by_id=lambda _id: SimpleNamespace(agent_id=theirs.id),
+        delete=lambda _id: pytest.fail("must not delete another agent's document"),
+    )
+    monkeypatch.setattr(upload_routes, "agent_dao", auth_env.agent_dao)
+    monkeypatch.setattr(upload_routes, "auth_service", path_dependencies.auth_service)
+    monkeypatch.setattr(upload_routes, "get_document_dao", lambda: documents)
+
+    response = auth_env.client.delete(
+        "/documents/",
+        params={"document_id": "their-doc", "agent_id": mine.id},
+        headers=_h(token),
+    )
+
+    assert response.status_code == 404, response.text
