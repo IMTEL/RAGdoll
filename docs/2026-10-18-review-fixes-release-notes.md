@@ -37,7 +37,7 @@ Branch `review-fixes`. It implements `docs/superpowers/plans/2026-10-18-review-f
    - 413: upload larger than `MAX_UPLOAD_MB`.
    - 422: `ask*` request without a body.
    - 503: "Knowledge retrieval failed" under `on_retrieval_error="fail"`, the default.
-   - 401/402/429: provider key or quota problems.
+   - 402/429: provider quota or credit problems. A provider rejecting an API key was 401 here; since 2026-12-15 it is 400 when listing models and 502 in chat, because clients read 401 as "not logged in" (`src/utils/provider_errors.py`).
    - 401: invalid or expired JWT.
    - 403: wrong access key.
 10. **Uploads take an optional `kind`** (`world_lore` or `educational`).

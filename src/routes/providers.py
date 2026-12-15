@@ -11,6 +11,7 @@ from src.rag_service.embeddings import list_embedding_models
 from src.routes.agents import ProviderKeyRequest
 from src.utils.crypto_utils import decrypt_value
 from src.utils.path_dependencies import require_user
+from src.utils.provider_errors import provider_error_status
 
 
 router = APIRouter(tags=["Providers"])
@@ -20,17 +21,8 @@ def _map_embedding_api_error(error: EmbeddingAPIError) -> int:
     message = str(error.original_error).lower() if error.original_error else ""
     if any(keyword in message for keyword in ("quota", "rate limit", "429")):
         return 429
-    if any(
-        keyword in message
-        for keyword in (
-            "unauthorized",
-            "forbidden",
-            "authentication",
-            "api key",
-            "permission",
-        )
-    ):
-        return 401
+    # A rejected key ("unauthorized", "api key", ...) is 400 as well: never 401,
+    # which clients read as "not logged in" (see src/utils/provider_errors.py).
     return 400
 
 
@@ -60,7 +52,10 @@ def fetch_models(
     try:
         return list_llm_models(payload.provider, payload.api_key)
     except LLMAPIError as error:
-        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+        raise HTTPException(
+            status_code=provider_error_status(error.status_code, key_from="caller"),
+            detail=str(error),
+        ) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -96,7 +91,10 @@ def fetch_llm_models_with_api(
                 return list_llm_models(api.provider, decrypt_value(api.key_encrypted))
             except LLMAPIError as error:
                 raise HTTPException(
-                    status_code=error.status_code, detail=str(error)
+                    status_code=provider_error_status(
+                        error.status_code, key_from="caller"
+                    ),
+                    detail=str(error),
                 ) from error
             except ValueError as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error

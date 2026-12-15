@@ -49,6 +49,7 @@ from src.utils.path_dependencies import (
     require_credentials,
     require_speech_access,
 )
+from src.utils.provider_errors import provider_error_status
 from src.whisper_model import warmup_whisper_model
 
 
@@ -225,10 +226,11 @@ def _answer(command: Command, agent: "Agent") -> dict:
             status_code=503,
         ) from e
     except (LLMAPIError, EmbeddingAPIError) as e:
-        # API-related errors (auth, quota, model not found, insufficient tokens)
+        # API-related errors (auth, quota, model not found, insufficient tokens).
+        # The agent's stored key failed at the provider: never 401/403.
         raise HTTPException(
             detail=str(e),
-            status_code=e.status_code,
+            status_code=provider_error_status(e.status_code, key_from="agent"),
         ) from e
     except LLMGenerationError as e:
         # Generation/service errors

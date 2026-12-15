@@ -181,7 +181,8 @@ class TestRetrievalSkipsAndKeyErrors:
     @pytest.mark.parametrize(
         ("message", "status"),
         [
-            ("API key not valid", 401),
+            # A rejected key is 502, never 401 (src/utils/provider_errors.py).
+            ("API key not valid", 502),
             ("quota exceeded for this project", 429),
             ("rate limit reached", 429),
         ],
@@ -208,7 +209,7 @@ class TestRetrievalSkipsAndKeyErrors:
         )
         assert error.status_code == 402
 
-    def test_invalid_stored_embedding_key_is_401(
+    def test_invalid_stored_embedding_key_is_502(
         self, auth_env, real_pipeline, fake_llm, monkeypatch
     ):
         embedder = self._embedder(monkeypatch)
@@ -223,11 +224,11 @@ class TestRetrievalSkipsAndKeyErrors:
 
         r = _ask(auth_env, agent_id, key)
 
-        assert r.status_code == 401, r.text
+        assert r.status_code == 502, r.text
         embedder.get_embedding.assert_not_called()
         fake_llm.generate.assert_not_called()
 
-    def test_invalid_stored_llm_key_is_401(
+    def test_invalid_stored_llm_key_is_502(
         self, auth_env, real_pipeline, fake_llm, monkeypatch
     ):
         embedder = self._embedder(monkeypatch)
@@ -242,7 +243,7 @@ class TestRetrievalSkipsAndKeyErrors:
 
         r = _ask(auth_env, agent_id, key)
 
-        assert r.status_code == 401, r.text
+        assert r.status_code == 502, r.text
         embedder.get_embedding.assert_not_called()
         fake_llm.generate.assert_not_called()
 
