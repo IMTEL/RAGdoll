@@ -19,6 +19,8 @@ from src.rag_service.dao.document.base import DocumentDAO
 from src.rag_service.dao.document.mongodb_document_dao import (
     MongoDBDocumentDAO,
 )
+from src.rag_service.dao.feedback.base import FeedbackDAO
+from src.rag_service.dao.feedback.mongodb_feedback_dao import MongoDBFeedbackDAO
 from src.rag_service.dao.progress.base import ProgressDAO
 from src.rag_service.dao.progress.mongodb_progress_dao import MongoDBProgressDAO
 from src.rag_service.dao.user.base import UserDao
@@ -172,6 +174,33 @@ def get_audit_dao() -> AuditDAO:
             return MockAuditDAO()
         case "mongodb":
             return MongoDBAuditDAO()
+        case _:
+            raise ValueError(
+                f"Invalid database type: {config.RAG_DATABASE_SYSTEM}. "
+                "Supported types: 'mongodb', 'mock'"
+            )
+
+
+def get_feedback_dao() -> FeedbackDAO:
+    """Get the configured message feedback DAO implementation.
+
+    Returns:
+        FeedbackDAO: The DAO instance based on RAG_DATABASE_SYSTEM config
+
+    Raises:
+        ValueError: If an invalid database type is configured
+
+    Supported types:
+        - 'mongodb': Production MongoDB implementation
+        - 'mock': Mock implementation for testing
+    """
+    match config.RAG_DATABASE_SYSTEM.lower():
+        case "mock":
+            from tests.mocks.mock_feedback_dao import MockFeedbackDAO
+
+            return MockFeedbackDAO()
+        case "mongodb":
+            return MongoDBFeedbackDAO()
         case _:
             raise ValueError(
                 f"Invalid database type: {config.RAG_DATABASE_SYSTEM}. "

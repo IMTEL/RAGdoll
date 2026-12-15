@@ -140,6 +140,9 @@ class Config:
         self.MONGODB_PROGRESS_COLLECTION = os.getenv(
             "MONGODB_PROGRESS_COLLECTION", "progress"
         )
+        self.MONGODB_FEEDBACK_COLLECTION = os.getenv(
+            "MONGODB_FEEDBACK_COLLECTION", "message_feedback"
+        )
         self.MONGODB_UPLOAD_TASKS_COLLECTION = os.getenv(
             "MONGODB_UPLOAD_TASKS_COLLECTION", "upload_tasks"
         )
@@ -186,6 +189,17 @@ class Config:
             "GOOGLE_CLIENT_SECRET", "set your secret here"
         )
 
+        # Shared key The Candidate uses to list and chat with published agents.
+        # Empty disables it.
+        self.CANDIDATE_CLIENT_KEY = os.getenv("CANDIDATE_CLIENT_KEY", "").strip()
+
+        # The observer agent (feedback after an interview) The Candidate may also
+        # chat with using its client key. It is not published, so it is never
+        # listed as an interviewer. Empty gives access to no observer.
+        self.CANDIDATE_OBSERVER_AGENT_ID = os.getenv(
+            "CANDIDATE_OBSERVER_AGENT_ID", ""
+        ).strip()
+
         self.FERNET_KEY = os.getenv("FERNET_KEY", "").strip()
 
         if not self.FERNET_KEY:
@@ -213,6 +227,7 @@ class Config:
             self.MONGODB_CONTEXT_COLLECTION,
             self.MONGODB_AGENT_COLLECTION,
             self.MONGODB_AUDIT_COLLECTION,
+            self.MONGODB_FEEDBACK_COLLECTION,
             # TODO: add document collection
         ]
 

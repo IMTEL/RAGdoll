@@ -533,3 +533,34 @@ def test_stored_key_reference_clears_the_literal_key(mongodb_repo, sample_agent)
     loaded = mongodb_repo.get_agent_by_id(saved.id)
     assert loaded.embedding_api_key == sample_agent.embedding_api_key
     assert loaded.llm_api_key_id == "user-key-1"
+
+
+def test_update_keeps_publication_and_set_publication_changes_only_it(
+    mongodb_repo, sample_agent
+):
+    agent = mongodb_repo.add_agent(sample_agent)
+    assert mongodb_repo.set_publication(
+        agent.id,
+        {
+            "is_published": True,
+            "public_name": "Kari",
+            "public_description": "Øv",
+            "published_at": "2026-01-01T00:00:00+00:00",
+        },
+    )
+
+    # A whole-agent update from a stale read must not unpublish it.
+    stale = agent.model_copy(update={"name": "Renamed", "is_published": False})
+    mongodb_repo.add_agent(stale)
+
+    stored = mongodb_repo.get_agent_by_id(agent.id)
+    assert stored.name == "Renamed"
+    assert stored.is_published is True
+    assert stored.public_name == "Kari"
+    assert [a.id for a in mongodb_repo.get_published_agents()].count(agent.id) == 1
+
+
+def test_set_publication_unknown_agent(mongodb_repo):
+    assert (
+        mongodb_repo.set_publication(str(ObjectId()), {"is_published": True}) is False
+    )

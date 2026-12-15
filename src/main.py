@@ -16,6 +16,7 @@ from src.routes import (
     api_keys,
     chat,
     debug,
+    feedback,
     progress,
     providers,
     translation,
@@ -103,6 +104,9 @@ app.include_router(transliteration.router)
 
 # Admin router
 app.include_router(admin.router)
+
+# Message feedback router (TDT4290)
+app.include_router(feedback.router)
 
 
 @app.get("/")
