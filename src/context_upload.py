@@ -264,14 +264,25 @@ def _process_file_and_store_locked(
                     # Continue processing other chunks
                     continue
         except Exception:
-            if replacing and new_chunk_ids:
-                # Leave the old version as it was: drop what was inserted.
+            if new_chunk_ids:
+                # Drop what was inserted: a replaced document keeps its old
+                # version, a new one is removed below.
                 try:
                     context_dao.delete_chunks(agent_id, new_chunk_ids)
                 except (PyMongoError, FAISSIndexError) as cleanup_error:
                     logger.error(
                         f"Could not remove partial new chunks of '{document_id}': "
                         f"{cleanup_error}"
+                    )
+            if not replacing:
+                # The record was created above; without it the corpus would
+                # list a document that has no searchable content.
+                try:
+                    document_dao.delete(document_id)
+                except PyMongoError as cleanup_error:
+                    logger.error(
+                        f"Could not remove the record of failed upload "
+                        f"'{document_id}': {cleanup_error}"
                     )
             raise
 
