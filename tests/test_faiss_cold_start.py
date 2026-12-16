@@ -123,6 +123,65 @@ def test_empty_store_does_not_fix_dimension_on_search(index_dir):
     assert manager.get_store("agent-new").embedding_dim == 16
 
 
+def _emptied_index_file(manager, agent_id, dim):
+    """An index file that has no vectors left but still has dimension ``dim``.
+
+    What an agent is left with after all its documents were deleted.
+    """
+    _add(manager, agent_id, 2, dim)
+    manager.remove_chunks(agent_id, ["c0", "c1"])
+    assert faiss_vector_store.get_index_path(agent_id).exists()
+    assert FAISSVectorStore(agent_id).embedding_dim == dim
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_empty_index_file_does_not_pin_old_dimension(index_dir, cached):
+    # The agent's embedding model changed (16 -> 8) after its documents were deleted.
+    manager = FAISSVectorStoreManager()
+    _emptied_index_file(manager, "agent-x", 16)
+    if not cached:
+        _clear_cache()
+
+    assert manager.search("agent-x", _vec(0, 8), ["doc-1"], embedding_dim=8) == {}
+    _add(manager, "agent-x", 1, 8)
+    assert manager.search("agent-x", _vec(0, 8), ["doc-1"], embedding_dim=8)
+
+    # The new dimension is what was saved.
+    _clear_cache()
+    assert FAISSVectorStore("agent-x").embedding_dim == 8
+    assert FAISSVectorStore("agent-x").size() == 1
+
+
+def test_empty_index_file_accepts_first_add_of_other_dimension(index_dir):
+    manager = FAISSVectorStoreManager()
+    _emptied_index_file(manager, "agent-x", 16)
+    _clear_cache()
+    manager.add_vector("agent-x", "c9", _vec(9, 8), "doc-1", "n", "t", embedding_dim=8)
+    _clear_cache()
+    assert FAISSVectorStore("agent-x").embedding_dim == 8
+
+
+def test_upload_of_new_document_that_fails_leaves_no_document(
+    index_dir, tmp_path, monkeypatch
+):
+    from src.rag_service.dao.factory import get_document_dao
+
+    dao = get_context_dao()
+    documents = get_document_dao()
+    monkeypatch.setattr(context_upload, "get_context_dao", lambda: dao)
+    monkeypatch.setattr(context_upload, "get_document_dao", lambda: documents)
+    monkeypatch.setattr(context_upload, "compute_embedding", lambda *a, **k: _vec(1, 8))
+    _add(FAISSVectorStoreManager(), "agent-x", 1, 16)  # not empty: 8 is refused
+
+    path = tmp_path / "failed-new.txt"
+    path.write_text("Some content to upload.")
+    ok, _ = context_upload.process_file_and_store(
+        str(path), "agent-x", "stub:model", document_name="failed-new.txt"
+    )
+    assert not ok
+    assert documents.get_by_name_and_agent("failed-new.txt", "agent-x") is None
+
+
 def test_corrupt_index_is_renamed_and_raises(index_dir):
     manager = FAISSVectorStoreManager()
     _add(manager, "agent-x", 2, 8)

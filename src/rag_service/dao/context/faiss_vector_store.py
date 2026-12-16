@@ -218,7 +218,13 @@ class FAISSVectorStore:
         return self.index.d if self.index is not None else None
 
     def check_dimension(self, requested_dim: int | None) -> None:
-        """Raise if a requested dimension differs from this store's index."""
+        """Raise if a requested dimension differs from this store's index.
+
+        An index with no vectors holds nothing to compare against, so it does
+        not pin a dimension: it is dropped and the next vector added decides
+        (see _drop_empty_index_of_other_dim).
+        """
+        self._drop_empty_index_of_other_dim(requested_dim)
         if (
             requested_dim is not None
             and self.embedding_dim is not None
@@ -227,6 +233,27 @@ class FAISSVectorStore:
             raise IndexDimensionMismatchError(
                 self.agent_id, self.embedding_dim, requested_dim
             )
+
+    def _drop_empty_index_of_other_dim(self, requested_dim: int | None) -> None:
+        """Forget an index that has no vectors and another dimension.
+
+        This happens when every document of an agent was deleted and its
+        embedding model was then changed: the saved index is empty but still
+        has the old model's dimension, which would block every upload and
+        search. Nothing is lost by dropping it; the file is replaced on the
+        next save.
+        """
+        if (
+            requested_dim is not None
+            and self.index is not None
+            and self.index.ntotal == 0
+            and self.index.d != requested_dim
+        ):
+            logger.info(
+                f"FAISS index for agent {self.agent_id} is empty with dimension "
+                f"{self.index.d}; replacing it for dimension {requested_dim}"
+            )
+            self._reset()
 
     def _current_disk_signature(self) -> tuple:
         return (
@@ -467,6 +494,7 @@ class FAISSVectorStore:
                 f"{self.agent_id}"
             )
         snapshot = self._snapshot() if persist else None
+        self._drop_empty_index_of_other_dim(len(embedding))
         if self.index is None:
             self._create_new_index(len(embedding))
         elif self._legacy:
