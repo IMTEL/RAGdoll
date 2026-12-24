@@ -12,7 +12,7 @@ jobs:
     uses: ./.github/workflows/lint.yml
   docker:
     needs: [test, lint]
-    uses: IMTEL/IMPLVR-Workflows.github/workflows/docker-publish.yml@main
+    uses: IMTEL/IMPLVR-Workflows/.github/workflows/docker-publish.yml@main
     with:
       image_name: ragdoll
     secrets: inherit
